@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Heart,
   Globe,
@@ -6,7 +7,6 @@ import {
   Search,
   Menu,
   X,
-  Sparkles,
   ShieldCheck,
   ChevronDown,
   Clock,
@@ -14,11 +14,10 @@ import {
   Smartphone,
   Film,
   BookOpen,
-  Compass,
   Monitor,
 } from 'lucide-react';
 import { DeskSpaceLogo } from './DeskSpaceLogo';
-import { Category, Language, User, LegalModalType } from '../types';
+import { Category, Language, User } from '../types';
 import { translations } from '../translations';
 import { useRecentSearches } from '../hooks/useRecentSearches';
 
@@ -34,7 +33,6 @@ interface HeaderProps {
   onOpenAuthModal: () => void;
   onOpenProfileModal: () => void;
   onOpenFavorites: () => void;
-  onOpenLegalModal: (type: LegalModalType) => void;
 }
 
 const CATEGORIES: Category[] = [
@@ -58,7 +56,6 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenAuthModal,
   onOpenProfileModal,
   onOpenFavorites,
-  onOpenLegalModal,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showSearchInput, setShowSearchInput] = useState(false);
@@ -354,8 +351,8 @@ export const Header: React.FC<HeaderProps> = ({
             ))}
 
             {/* Journal / Blog */}
-            <button
-              type="button"
+            <Link
+              to="/journal"
               onClick={() => handleCategoryClick('Blog')}
               className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
                 currentCategory === 'Blog'
@@ -365,10 +362,10 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <BookOpen className="w-3.5 h-3.5" />
               <span>{t.navBlog}</span>
-            </button>
+            </Link>
           </nav>
 
-          {/* Right: Legal & Policy Dropdown */}
+          {/* Right: Legal & Policy Standalone Route Links */}
           <div ref={policiesMenuRef} className="relative shrink-0">
             <button
               type="button"
@@ -386,58 +383,43 @@ export const Header: React.FC<HeaderProps> = ({
 
             {policiesOpen && (
               <div
-                className="absolute top-full mt-2 right-0 w-52 rounded-2xl bg-[#12141F]/98 backdrop-blur-2xl border border-[#272B3E] shadow-2xl p-1.5 z-50 flex flex-col gap-1 text-xs animate-fade-in"
+                className={`absolute top-full mt-2 ${lang === 'ar' ? 'left-0' : 'right-0'} w-56 rounded-2xl bg-[#12141F]/98 backdrop-blur-2xl border border-[#272B3E] shadow-2xl p-1.5 z-50 flex flex-col gap-1 text-xs animate-fade-in`}
               >
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenLegalModal('privacy');
-                    setPoliciesOpen(false);
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-xl text-neutral-300 hover:text-white hover:bg-[#1C1F2D] transition-colors cursor-pointer"
+                <Link
+                  to="/privacy-policy"
+                  onClick={() => setPoliciesOpen(false)}
+                  className="w-full text-start px-3 py-2 rounded-xl text-neutral-300 hover:text-white hover:bg-[#1C1F2D] transition-colors"
                 >
                   {t.privacyPolicy}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenLegalModal('terms');
-                    setPoliciesOpen(false);
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-xl text-neutral-300 hover:text-white hover:bg-[#1C1F2D] transition-colors cursor-pointer"
+                </Link>
+                <Link
+                  to="/terms"
+                  onClick={() => setPoliciesOpen(false)}
+                  className="w-full text-start px-3 py-2 rounded-xl text-neutral-300 hover:text-white hover:bg-[#1C1F2D] transition-colors"
                 >
                   {t.termsOfService}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenLegalModal('about');
-                    setPoliciesOpen(false);
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-xl text-neutral-300 hover:text-white hover:bg-[#1C1F2D] transition-colors cursor-pointer"
+                </Link>
+                <Link
+                  to="/about"
+                  onClick={() => setPoliciesOpen(false)}
+                  className="w-full text-start px-3 py-2 rounded-xl text-neutral-300 hover:text-white hover:bg-[#1C1F2D] transition-colors"
                 >
                   {t.aboutUs}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenLegalModal('contact');
-                    setPoliciesOpen(false);
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-xl text-neutral-300 hover:text-white hover:bg-[#1C1F2D] transition-colors cursor-pointer"
+                </Link>
+                <Link
+                  to="/contact"
+                  onClick={() => setPoliciesOpen(false)}
+                  className="w-full text-start px-3 py-2 rounded-xl text-neutral-300 hover:text-white hover:bg-[#1C1F2D] transition-colors"
                 >
                   {t.contactUs}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenLegalModal('dmca');
-                    setPoliciesOpen(false);
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-xl text-amber-400 hover:text-amber-300 hover:bg-[#1C1F2D] transition-colors cursor-pointer"
+                </Link>
+                <Link
+                  to="/dmca"
+                  onClick={() => setPoliciesOpen(false)}
+                  className="w-full text-start px-3 py-2 rounded-xl text-amber-400 hover:text-amber-300 hover:bg-[#1C1F2D] transition-colors"
                 >
                   {t.dmcaPolicy}
-                </button>
+                </Link>
               </div>
             )}
           </div>
@@ -660,56 +642,41 @@ export const Header: React.FC<HeaderProps> = ({
               {t.navLegalMenu}
             </div>
             <div className="flex flex-wrap gap-1.5 sm:gap-2 text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenLegalModal('privacy');
-                  setMobileMenuOpen(false);
-                }}
-                className="px-3 py-2 rounded-xl bg-[#141620] border border-[#242738] text-neutral-300 hover:text-white min-h-[38px] touch-manipulation active:scale-[0.98]"
+              <Link
+                to="/privacy-policy"
+                onClick={() => setMobileMenuOpen(false)}
+                className="px-3 py-2 rounded-xl bg-[#141620] border border-[#242738] text-neutral-300 hover:text-white min-h-[38px] inline-flex items-center touch-manipulation"
               >
                 {t.privacyPolicy}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenLegalModal('terms');
-                  setMobileMenuOpen(false);
-                }}
-                className="px-3 py-2 rounded-xl bg-[#141620] border border-[#242738] text-neutral-300 hover:text-white min-h-[38px] touch-manipulation active:scale-[0.98]"
+              </Link>
+              <Link
+                to="/terms"
+                onClick={() => setMobileMenuOpen(false)}
+                className="px-3 py-2 rounded-xl bg-[#141620] border border-[#242738] text-neutral-300 hover:text-white min-h-[38px] inline-flex items-center touch-manipulation"
               >
                 {t.termsOfService}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenLegalModal('about');
-                  setMobileMenuOpen(false);
-                }}
-                className="px-3 py-2 rounded-xl bg-[#141620] border border-[#242738] text-neutral-300 hover:text-white min-h-[38px] touch-manipulation active:scale-[0.98]"
+              </Link>
+              <Link
+                to="/about"
+                onClick={() => setMobileMenuOpen(false)}
+                className="px-3 py-2 rounded-xl bg-[#141620] border border-[#242738] text-neutral-300 hover:text-white min-h-[38px] inline-flex items-center touch-manipulation"
               >
                 {t.aboutUs}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenLegalModal('contact');
-                  setMobileMenuOpen(false);
-                }}
-                className="px-3 py-2 rounded-xl bg-[#141620] border border-[#242738] text-neutral-300 hover:text-white min-h-[38px] touch-manipulation active:scale-[0.98]"
+              </Link>
+              <Link
+                to="/contact"
+                onClick={() => setMobileMenuOpen(false)}
+                className="px-3 py-2 rounded-xl bg-[#141620] border border-[#242738] text-neutral-300 hover:text-white min-h-[38px] inline-flex items-center touch-manipulation"
               >
                 {t.contactUs}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenLegalModal('dmca');
-                  setMobileMenuOpen(false);
-                }}
-                className="px-3 py-2 rounded-xl bg-[#181520] border border-amber-500/30 text-amber-400 hover:text-amber-300 min-h-[38px] touch-manipulation active:scale-[0.98]"
+              </Link>
+              <Link
+                to="/dmca"
+                onClick={() => setMobileMenuOpen(false)}
+                className="px-3 py-2 rounded-xl bg-[#181520] border border-amber-500/30 text-amber-400 hover:text-amber-300 min-h-[38px] inline-flex items-center touch-manipulation"
               >
                 {t.dmcaPolicy}
-              </button>
+              </Link>
             </div>
           </div>
 

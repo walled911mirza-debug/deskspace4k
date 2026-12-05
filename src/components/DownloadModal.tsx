@@ -126,6 +126,7 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
   const [isLiveMotionOn, setIsLiveMotionOn] = useState<boolean>(true);
   const [previewImgUrl, setPreviewImgUrl] = useState<string>(wallpaper?.url || '');
   const [videoError, setVideoError] = useState(false);
+  const [isVideoPlaying, setIsVideoPlaying] = useState(false);
 
   React.useEffect(() => {
     if (wallpaper) {
@@ -164,6 +165,7 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
         : (previewImgCandidate || wallpaper.url || getCategoryFallback(wallpaper.category));
       setPreviewImgUrl(safeImg);
       setVideoError(false);
+      setIsVideoPlaying(false);
     }
   }, [
     wallpaper?.id,
@@ -419,60 +421,8 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
                   {/* Phone Notch/Island */}
                   <div className="w-16 h-3.5 bg-black rounded-full mb-1 z-20 shrink-0" />
                   <div className="relative w-full h-full rounded-[26px] overflow-hidden bg-black">
-                    {wallpaper.isLive && !videoError && (wallpaper.previewUrl && isVideoUrl(wallpaper.previewUrl) || wallpaper.videoUrl || isVideoUrl(wallpaper.fullUrl) || isVideoUrl(wallpaper.url)) ? (
-                      <video
-                        src={(wallpaper.previewUrl && isVideoUrl(wallpaper.previewUrl) ? wallpaper.previewUrl : '') || wallpaper.videoUrl || wallpaper.fullUrl || wallpaper.url}
-                        poster={wallpaper.posterUrl || undefined}
-                        autoPlay
-                        loop
-                        muted
-                        playsInline
-                        onError={() => setVideoError(true)}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <img
-                        src={previewImgUrl || wallpaper.previewUrl || wallpaper.posterUrl || wallpaper.thumbnailUrl || getCategoryFallback(wallpaper.category)}
-                        alt={currentTitle}
-                        referrerPolicy="no-referrer"
-                        onError={() => {
-                          markUrlAsFailed(previewImgUrl);
-                          if (previewImgUrl !== getCategoryFallback(wallpaper.category)) {
-                            setPreviewImgUrl(getCategoryFallback(wallpaper.category));
-                          } else {
-                            setPreviewImgUrl(getSvgCardPlaceholder(currentTitle, wallpaper.category));
-                          }
-                        }}
-                        className="w-full h-full object-cover"
-                      />
-                    )}
-                  </div>
-                </div>
-              ) : (
-                /* Desktop Monitor Frame Preview */
-                <div
-                  className={`relative w-full max-w-xl rounded-xl overflow-hidden shadow-2xl border border-[#2D3040] bg-[#14151B] transition-transform ${
-                    previewZoom ? 'scale-105 z-20 cursor-zoom-out' : 'cursor-zoom-in'
-                  }`}
-                  onClick={() => setPreviewZoom(!previewZoom)}
-                >
-                  {wallpaper.isLive && !videoError && (wallpaper.previewUrl && isVideoUrl(wallpaper.previewUrl) || wallpaper.videoUrl || isVideoUrl(wallpaper.fullUrl) || isVideoUrl(wallpaper.url)) ? (
-                    <video
-                      src={(wallpaper.previewUrl && isVideoUrl(wallpaper.previewUrl) ? wallpaper.previewUrl : '') || wallpaper.videoUrl || wallpaper.fullUrl || wallpaper.url}
-                      poster={wallpaper.posterUrl || undefined}
-                      autoPlay
-                      loop
-                      muted
-                      playsInline
-                      onError={() => {
-                        markUrlAsFailed(wallpaper.previewUrl || wallpaper.videoUrl || wallpaper.url);
-                        setVideoError(true);
-                      }}
-                      className="w-full h-auto aspect-video object-cover"
-                    />
-                  ) : (
                     <img
-                      src={previewImgUrl || wallpaper.previewUrl || wallpaper.posterUrl || wallpaper.thumbnailUrl || getCategoryFallback(wallpaper.category)}
+                      src={previewImgUrl || wallpaper.posterUrl || wallpaper.thumbnailUrl || getCategoryFallback(wallpaper.category)}
                       alt={currentTitle}
                       referrerPolicy="no-referrer"
                       onError={() => {
@@ -483,7 +433,71 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
                           setPreviewImgUrl(getSvgCardPlaceholder(currentTitle, wallpaper.category));
                         }
                       }}
-                      className="w-full h-auto aspect-video object-cover"
+                      className="w-full h-full object-cover"
+                    />
+                    {wallpaper.isLive && !videoError && ((wallpaper.previewUrl && isVideoUrl(wallpaper.previewUrl)) || wallpaper.videoUrl || isVideoUrl(wallpaper.fullUrl) || isVideoUrl(wallpaper.url)) && (
+                      <video
+                        src={(wallpaper.previewUrl && isVideoUrl(wallpaper.previewUrl) ? wallpaper.previewUrl : '') || wallpaper.videoUrl || wallpaper.fullUrl || wallpaper.url}
+                        poster={wallpaper.posterUrl || undefined}
+                        autoPlay
+                        loop
+                        muted
+                        playsInline
+                        preload="metadata"
+                        onLoadedData={() => setIsVideoPlaying(true)}
+                        onPlaying={() => setIsVideoPlaying(true)}
+                        onError={() => {
+                          setVideoError(true);
+                          setIsVideoPlaying(false);
+                        }}
+                        className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${
+                          isVideoPlaying ? 'opacity-100' : 'opacity-0'
+                        }`}
+                      />
+                    )}
+                  </div>
+                </div>
+              ) : (
+                /* Desktop Monitor Frame Preview */
+                <div
+                  className={`relative w-full max-w-xl aspect-video rounded-xl overflow-hidden shadow-2xl border border-[#2D3040] bg-[#14151B] transition-transform ${
+                    previewZoom ? 'scale-105 z-20 cursor-zoom-out' : 'cursor-zoom-in'
+                  }`}
+                  onClick={() => setPreviewZoom(!previewZoom)}
+                >
+                  <img
+                    src={previewImgUrl || wallpaper.posterUrl || wallpaper.thumbnailUrl || getCategoryFallback(wallpaper.category)}
+                    alt={currentTitle}
+                    referrerPolicy="no-referrer"
+                    onError={() => {
+                      markUrlAsFailed(previewImgUrl);
+                      if (previewImgUrl !== getCategoryFallback(wallpaper.category)) {
+                        setPreviewImgUrl(getCategoryFallback(wallpaper.category));
+                      } else {
+                        setPreviewImgUrl(getSvgCardPlaceholder(currentTitle, wallpaper.category));
+                      }
+                    }}
+                    className="w-full h-full object-cover"
+                  />
+                  {wallpaper.isLive && !videoError && ((wallpaper.previewUrl && isVideoUrl(wallpaper.previewUrl)) || wallpaper.videoUrl || isVideoUrl(wallpaper.fullUrl) || isVideoUrl(wallpaper.url)) && (
+                    <video
+                      src={(wallpaper.previewUrl && isVideoUrl(wallpaper.previewUrl) ? wallpaper.previewUrl : '') || wallpaper.videoUrl || wallpaper.fullUrl || wallpaper.url}
+                      poster={wallpaper.posterUrl || undefined}
+                      autoPlay
+                      loop
+                      muted
+                      playsInline
+                      preload="metadata"
+                      onLoadedData={() => setIsVideoPlaying(true)}
+                      onPlaying={() => setIsVideoPlaying(true)}
+                      onError={() => {
+                        markUrlAsFailed(wallpaper.previewUrl || wallpaper.videoUrl || wallpaper.url);
+                        setVideoError(true);
+                        setIsVideoPlaying(false);
+                      }}
+                      className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${
+                        isVideoPlaying ? 'opacity-100' : 'opacity-0'
+                      }`}
                     />
                   )}
                 </div>
@@ -497,19 +511,27 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
                   {activeTab === 'mobile' ? '1080 × 1920' : `${selectedRes.width} × ${selectedRes.height}`}
                 </span>
                 <span>·</span>
-                <span>{activeTab === 'mobile' ? '9:16 Mobile' : selectedRes.aspectRatio}</span>
+                <span>{activeTab === 'mobile' ? (lang === 'ar' ? '9:16 للهواتف' : '9:16 Mobile') : selectedRes.aspectRatio}</span>
                 {wallpaper.isLive && (
                   <>
                     <span>·</span>
                     <span className="text-rose-400 font-semibold flex items-center gap-1">
                       <Play className="w-2.5 h-2.5 fill-current" />
-                      <span>Live 60 FPS</span>
+                      <span>{lang === 'ar' ? 'حركة حية 60 إطار/ث' : 'Live 60 FPS'}</span>
                     </span>
                   </>
                 )}
               </div>
               <span className="text-[11px] text-neutral-500">
-                {activeTab === 'mobile' ? 'Mobile Lock Screen Fit' : previewZoom ? '100% Fit' : t.previewModeDesktop}
+                {activeTab === 'mobile'
+                  ? lang === 'ar'
+                    ? 'متوافق مع شاشة قفل الهاتف'
+                    : 'Mobile Lock Screen Fit'
+                  : previewZoom
+                  ? lang === 'ar'
+                    ? 'حجم العرض 100%'
+                    : '100% Fit'
+                  : t.previewModeDesktop}
               </span>
             </div>
           </div>
@@ -531,7 +553,7 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
                 {/* Platform Selector (iPhone iOS vs Android) */}
                 <div>
                   <label className="text-xs font-bold uppercase tracking-wider text-neutral-400 mb-2 block">
-                    {t.detectedDevice || 'Target Device Platform'}
+                    {t.detectedDevice || (lang === 'ar' ? 'منصة الجهاز المستهدف' : 'Target Device Platform')}
                   </label>
                   <div className="grid grid-cols-2 gap-2 bg-[#0E0F14] p-1.5 rounded-2xl border border-[#272A3C]">
                     <button

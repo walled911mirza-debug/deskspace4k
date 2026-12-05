@@ -1,11 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Filter,
   Sparkles,
-  ArrowUpDown,
-  Search,
-  SlidersHorizontal,
   Flame,
   Clock,
   Heart,
@@ -26,7 +22,7 @@ import { DownloadModal } from './components/DownloadModal';
 import { Pagination } from './components/Pagination';
 import { AuthModal } from './components/AuthModal';
 import { UserProfileModal } from './components/UserProfileModal';
-import { LegalModals } from './components/LegalModals';
+import { LegalPage } from './components/LegalPage';
 // Lazy load SecretAdminModal to guarantee ZERO bundle overhead for public visitors
 const SecretAdminModal = React.lazy(() =>
   import('./components/SecretAdminModal').then((m) => ({ default: m.SecretAdminModal }))
@@ -35,10 +31,9 @@ import { Footer } from './components/Footer';
 import { BlogSection } from './components/BlogSection';
 import { MobileLiveSection } from './components/MobileLiveSection';
 import { EmptyState } from './components/EmptyState';
-import { Wallpaper, Category, Language, User, BlogPost, LegalModalType } from './types';
+import { Wallpaper, Category, Language, User, BlogPost, LegalPageType } from './types';
 import { translations } from './translations';
 import { INITIAL_WALLPAPERS } from './data/initialWallpapers';
-import { INITIAL_BLOG_POSTS } from './data/initialBlogPosts';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import {
   STORAGE_KEYS,
@@ -183,7 +178,7 @@ export default function App() {
   const [selectedCategory, setSelectedCategory] = useState<Category | 'All' | 'Live' | 'MobileLive' | 'Blog'>(() => {
     if (typeof window !== 'undefined') {
       const path = window.location.pathname.toLowerCase();
-      if (path.startsWith('/blog')) return 'Blog';
+      if (path.startsWith('/blog') || path.startsWith('/journal')) return 'Blog';
       if (path.startsWith('/mobile') || path.startsWith('/mobile-live')) return 'MobileLive';
       const saved = getGalleryNavigationState();
       if (saved && saved.category && (path === '' || path === '/')) {
@@ -239,9 +234,34 @@ export default function App() {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [isAdminModalOpen, setIsAdminModalOpen] = useState<boolean>(isDirectSecretAdmin);
-  const [legalModalType, setLegalModalType] = useState<LegalModalType>(null);
 
-  // 5. Active Wallpaper Details Detection from Route /wallpaper/:id
+  // 5. Route Detection: Legal Policy Pages, Journal/Blog Index & Articles, and /wallpaper/:id
+  const normalizedPath = (location.pathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
+
+  const activeLegalPage: LegalPageType | null = useMemo(() => {
+    switch (normalizedPath) {
+      case '/privacy-policy':
+        return 'privacy';
+      case '/terms':
+        return 'terms';
+      case '/about':
+        return 'about';
+      case '/contact':
+        return 'contact';
+      case '/dmca':
+        return 'dmca';
+      default:
+        return null;
+    }
+  }, [normalizedPath]);
+
+  const journalMatch = location.pathname.match(/^\/(?:journal|blog)\/([^/?#]+)/i);
+  const activeArticleSlug = journalMatch ? decodeURIComponent(journalMatch[1]) : null;
+  const isJournalRoute =
+    normalizedPath === '/journal' ||
+    normalizedPath === '/blog' ||
+    Boolean(activeArticleSlug);
+
   const wallpaperMatch = location.pathname.match(/^\/wallpaper\/([^/?#]+)/i);
   const activeWallpaperId = wallpaperMatch ? decodeURIComponent(wallpaperMatch[1]) : null;
   const activeWallpaper = useMemo(() => {
@@ -249,7 +269,7 @@ export default function App() {
     return wallpapers.find((w) => matchesIdOrSlug(w, activeWallpaperId)) || null;
   }, [activeWallpaperId, wallpapers]);
 
-  // Sync Language, Direction, and Dynamic SEO Meta Tags for Googlebot
+  // Sync Language, Direction, and Dynamic SEO Meta Tags for Search Engines
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEYS.LANG, lang);
@@ -259,7 +279,7 @@ export default function App() {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
 
-    // When viewing an individual wallpaper page, WallpaperDetailsPage owns meta tags & JSON-LD via useWallpaperSEO
+    // Individual pages that own their dedicated structured SEO
     if (activeWallpaperId) {
       if (activeWallpaper) {
         SEOManager.updateWallpaperSEO(activeWallpaper, lang);
@@ -267,49 +287,73 @@ export default function App() {
       return;
     }
 
-    let pageTitle = '';
-    let pageDesc = '';
+    if (activeLegalPage || activeArticleSlug) {
+      return;
+    }
 
-    if (selectedCategory === 'Blog' || location.pathname === '/blog') {
-      pageTitle =
+    if (selectedCategory === 'Blog' || isJournalRoute) {
+      const pageTitle =
         lang === 'ar'
           ? 'المدونة التقنية · هندسة شاشات 4K و OLED · DeskSpace4K'
           : 'DeskSpace Journal · 4K & OLED Display Optics · DeskSpace4K';
-      pageDesc =
+      const pageDesc =
         lang === 'ar'
-          ? 'مقالات وأدلة تقنية متقدمة حول شاشات 4K و OLED، الترددات العالية، وضبط الألوان.'
-          : 'Deep dive articles on 4K display optics, OLED infinite contrast, HDR color calibration, and live wallpaper performance.';
-    } else if (selectedCategory === 'MobileLive') {
-      pageTitle =
+          ? 'مقالات وأدلة تقنية متقدمة حول شاشات 4K و OLED، الترددات العالية، ومعايرة الألوان، ونسب العرض.'
+          : 'Deep-dive editorial articles on 4K display calibration, OLED contrast, aspect ratios, canvas cropping, and live wallpaper performance.';
+      SEOManager.updateRouteSEO({
+        title: pageTitle,
+        description: pageDesc,
+        path: normalizedPath === '/blog' ? '/blog' : '/journal',
+        lang,
+      });
+      return;
+    }
+
+    if (selectedCategory === 'MobileLive' || normalizedPath === '/mobile' || normalizedPath === '/mobile-live') {
+      const pageTitle =
         lang === 'ar'
           ? 'خلفيات هاتف حية 4K رأسية (9:16) · DeskSpace4K'
           : 'Mobile Live Wallpapers 4K Vertical (9:16) · DeskSpace4K';
-      pageDesc =
+      const pageDesc =
         lang === 'ar'
           ? 'حمل أفضل خلفيات الهواتف الذكية الحية الرأسية بدقة 4K و FHD (9:16) بمعدل 60 إطاراً في الثانية مجاناً على DeskSpace4K.'
           : 'Download ultra-smooth 60 FPS 9:16 portrait 4K & FHD Mobile Live Wallpapers for iPhone and Android on DeskSpace4K.';
-    } else {
-      const baseTitle =
-        lang === 'ar'
-          ? 'DeskSpace4K - خلفيات 4K مجانية وخلفيات حية متحركة'
-          : 'DeskSpace4K - Free 4K Wallpapers & Live Wallpapers';
-      const categoryText = selectedCategory === 'All' ? '' : ` · ${selectedCategory}`;
-      pageTitle = `${baseTitle}${categoryText}`;
-      pageDesc =
-        lang === 'ar'
-          ? 'حمل مجاناً خلفيات سطح المكتب بدقة 4K وخلفيات Ultra HD وخلفيات متحركة حية للكمبيوتر والهاتف على DeskSpace4K.'
-          : 'Download free 4K desktop wallpapers, Ultra HD backgrounds, and live motion wallpapers for PC and mobile on DeskSpace4K.';
+      SEOManager.updateRouteSEO({
+        title: pageTitle,
+        description: pageDesc,
+        path: normalizedPath === '/mobile' ? '/mobile' : '/mobile-live',
+        lang,
+      });
+      return;
     }
 
-    document.title = pageTitle;
-    SEOManager.clearWallpaperSEO(lang);
-    SEOManager.upsertMetaTag('name', 'description', pageDesc);
-    SEOManager.upsertMetaTag('property', 'og:title', pageTitle);
-    SEOManager.upsertMetaTag('property', 'og:description', pageDesc);
-    SEOManager.upsertMetaTag('name', 'twitter:title', pageTitle);
-    SEOManager.upsertMetaTag('name', 'twitter:description', pageDesc);
-    SEOManager.upsertLinkTag('canonical', SEOManager.getCanonicalUrl());
-  }, [lang, selectedCategory, activeWallpaperId, activeWallpaper, location.pathname]);
+    const baseTitle =
+      lang === 'ar'
+        ? 'DeskSpace4K - خلفيات 4K مجانية وخلفيات حية متحركة'
+        : 'DeskSpace4K - Free 4K Wallpapers & Live Wallpapers';
+    const categoryText = selectedCategory === 'All' ? '' : ` · ${selectedCategory}`;
+    const pageTitle = `${baseTitle}${categoryText}`;
+    const pageDesc =
+      lang === 'ar'
+        ? 'حمل مجاناً خلفيات سطح المكتب بدقة 4K وخلفيات Ultra HD وخلفيات متحركة حية للكمبيوتر والهاتف على DeskSpace4K.'
+        : 'Download free 4K desktop wallpapers, Ultra HD backgrounds, and live motion wallpapers for PC and mobile on DeskSpace4K.';
+
+    SEOManager.updateRouteSEO({
+      title: pageTitle,
+      description: pageDesc,
+      path: '/',
+      lang,
+    });
+  }, [
+    lang,
+    selectedCategory,
+    activeWallpaperId,
+    activeWallpaper,
+    activeLegalPage,
+    activeArticleSlug,
+    isJournalRoute,
+    normalizedPath,
+  ]);
 
   // Sync User to LocalStorage
   useEffect(() => {
@@ -357,26 +401,46 @@ export default function App() {
       setIsAdminModalOpen((prev) => (prev ? prev : true));
     }
 
-    // Sync /blog and /mobile paths with selectedCategory
-    if (cleanPath === '/blog') {
+    // Sync /journal, /blog and /mobile paths with selectedCategory
+    if (cleanPath === '/journal' || cleanPath.startsWith('/journal/') || cleanPath === '/blog' || cleanPath.startsWith('/blog/')) {
       setSelectedCategory((prev) => (prev === 'Blog' ? prev : 'Blog'));
     } else if (cleanPath === '/mobile' || cleanPath === '/mobile-live') {
       setSelectedCategory((prev) => (prev === 'MobileLive' ? prev : 'MobileLive'));
+    } else if (
+      cleanPath === '/privacy-policy' ||
+      cleanPath === '/terms' ||
+      cleanPath === '/about' ||
+      cleanPath === '/contact' ||
+      cleanPath === '/dmca'
+    ) {
+      setSelectedCategory((prev) => (prev === 'Blog' || prev === 'MobileLive' ? 'All' : prev));
+    } else if (cleanPath === '' || cleanPath === '/') {
+      setSelectedCategory((prev) => (prev === 'Blog' || prev === 'MobileLive' ? 'All' : prev));
     }
   }, [location.pathname, location.hash]);
 
   // Fallback Catch-all Route: Redirect unknown routes cleanly to / to prevent blank or 404 screens
   useEffect(() => {
     const raw = (location.pathname || '').toLowerCase().replace(/\/+$/, '');
-    if (
-      raw !== '' &&
-      raw !== '/' &&
-      raw !== '/blog' &&
-      raw !== '/mobile' &&
-      raw !== '/mobile-live' &&
-      raw !== '/secret-admin' &&
-      !raw.startsWith('/wallpaper/')
-    ) {
+    const isKnownStatic =
+      raw === '' ||
+      raw === '/' ||
+      raw === '/blog' ||
+      raw === '/journal' ||
+      raw === '/mobile' ||
+      raw === '/mobile-live' ||
+      raw === '/secret-admin' ||
+      raw === '/privacy-policy' ||
+      raw === '/terms' ||
+      raw === '/about' ||
+      raw === '/contact' ||
+      raw === '/dmca';
+    const isKnownPrefix =
+      raw.startsWith('/wallpaper/') ||
+      raw.startsWith('/journal/') ||
+      raw.startsWith('/blog/');
+
+    if (!isKnownStatic && !isKnownPrefix) {
       navigate('/', { replace: true });
     }
   }, [location.pathname, navigate]);
@@ -396,7 +460,7 @@ export default function App() {
         hash.includes('secret-admin')
       ) {
         setIsAdminModalOpen((prev) => (prev ? prev : true));
-      } else if (cleanPath === '/blog') {
+      } else if (cleanPath === '/journal' || cleanPath.startsWith('/journal/') || cleanPath === '/blog' || cleanPath.startsWith('/blog/')) {
         setSelectedCategory('Blog');
       } else if (cleanPath === '/mobile' || cleanPath === '/mobile-live') {
         setSelectedCategory('MobileLive');
@@ -428,12 +492,12 @@ export default function App() {
   const handleSelectCategory = (cat: Category | 'All' | 'Live' | 'MobileLive' | 'Blog') => {
     setSelectedCategory(cat);
     if (cat === 'Blog') {
-      if (location.pathname !== '/blog') {
-        navigate('/blog');
+      if (location.pathname !== '/journal') {
+        navigate('/journal');
       }
     } else if (cat === 'MobileLive') {
-      if (location.pathname !== '/mobile') {
-        navigate('/mobile');
+      if (location.pathname !== '/mobile-live') {
+        navigate('/mobile-live');
       }
     } else {
       if (location.pathname !== '/') {
@@ -939,11 +1003,16 @@ export default function App() {
             setIsAuthModalOpen(true);
           }
         }}
-        onOpenLegalModal={(type) => setLegalModalType(type)}
       />
 
-      {/* 2. Main View Switcher: Dedicated 4K Details Page vs Blog vs Wallpaper Gallery */}
-      {activeWallpaperId ? (
+      {/* 2. Main View Switcher: Legal Pages vs Details Page vs Journal/Blog vs Mobile Live vs Gallery */}
+      {activeLegalPage ? (
+        <main className="flex-1">
+          <ErrorBoundary isSection fallbackTitle={lang === 'ar' ? 'الصفحة القانونية' : 'Policy Page'}>
+            <LegalPage type={activeLegalPage} lang={lang} />
+          </ErrorBoundary>
+        </main>
+      ) : activeWallpaperId ? (
         <main className="flex-1">
           <ErrorBoundary isSection fallbackTitle={lang === 'ar' ? 'صفحة تفاصيل الخلفية' : 'Wallpaper Details Studio'}>
             <WallpaperDetailsPage
@@ -966,7 +1035,7 @@ export default function App() {
                 setSelectedCategory(cat);
                 setCurrentPage(1);
                 if (cat === 'Mobile' || (cat as string) === 'MobileLive') {
-                  navigate('/mobile');
+                  navigate('/mobile-live');
                 } else {
                   navigate('/');
                 }
@@ -974,12 +1043,13 @@ export default function App() {
             />
           </ErrorBoundary>
         </main>
-      ) : selectedCategory === 'Blog' || location.pathname === '/blog' ? (
+      ) : selectedCategory === 'Blog' || isJournalRoute ? (
         <main className="flex-1">
           <ErrorBoundary isSection fallbackTitle={lang === 'ar' ? 'مدونة ديسك سبيس' : 'DeskSpace Journal'}>
             <BlogSection
               posts={blogPosts}
               lang={lang}
+              activeArticleSlug={activeArticleSlug}
               onOpenDownloadModal={(wp) => handleOpenWallpaperDetails(wp)}
               wallpapers={desktopWallpapers}
               currentUser={currentUser}
@@ -991,7 +1061,7 @@ export default function App() {
             />
           </ErrorBoundary>
         </main>
-      ) : selectedCategory === 'MobileLive' || location.pathname === '/mobile' || location.pathname === '/mobile-live' ? (
+      ) : selectedCategory === 'MobileLive' || normalizedPath === '/mobile' || normalizedPath === '/mobile-live' ? (
         <main className="flex-1">
           <ErrorBoundary isSection fallbackTitle={lang === 'ar' ? 'قسم خلفيات الهاتف الحية' : 'Mobile Live Wallpapers'}>
             <MobileLiveSection
@@ -1025,7 +1095,7 @@ export default function App() {
             }}
             onOpenBlog={() => {
               setSelectedCategory('Blog');
-              navigate('/blog');
+              navigate('/journal');
             }}
           />
 
@@ -1091,17 +1161,14 @@ export default function App() {
                   );
                 })}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedCategory('Blog');
-                    navigate('/blog');
-                  }}
+                <Link
+                  to="/journal"
+                  onClick={() => setSelectedCategory('Blog')}
                   className="px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer touch-manipulation min-h-[36px] flex items-center gap-1.5 bg-[#15161E] text-purple-300 border border-purple-500/30 hover:border-purple-400 hover:bg-purple-500/10"
                 >
                   <BookOpen className="w-3.5 h-3.5" />
-                  <span>{lang === 'ar' ? 'المقالات' : 'Journal'}</span>
-                </button>
+                  <span>{t.navBlog}</span>
+                </Link>
               </div>
             </div>
 
@@ -1125,7 +1192,7 @@ export default function App() {
                   {searchQuery && (
                     <span>
                       {' '}
-                      matching &ldquo;<span className="text-cyan-400">{searchQuery}</span>&rdquo;
+                      {t.matchingQueryLabel} &ldquo;<span className="text-cyan-400">{searchQuery}</span>&rdquo;
                     </span>
                   )}
                 </p>
@@ -1306,27 +1373,22 @@ export default function App() {
                   </p>
                 </div>
 
-                <button
-                  onClick={() => {
-                    setSelectedCategory('Blog');
-                    navigate('/blog');
-                  }}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#181922] hover:bg-[#202230] border border-[#2B2E40] text-xs font-bold text-cyan-400 hover:text-cyan-300 transition-colors shrink-0 cursor-pointer"
+                <Link
+                  to="/journal"
+                  onClick={() => setSelectedCategory('Blog')}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#181922] hover:bg-[#202230] border border-[#2B2E40] text-xs font-bold text-cyan-400 hover:text-cyan-300 transition-colors shrink-0"
                 >
                   <span>{lang === 'ar' ? 'استكشف المدونة بالكامل' : 'Explore All Articles'}</span>
                   {lang === 'ar' ? <ArrowLeft className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
-                </button>
+                </Link>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {blogPosts.slice(0, 3).map((post) => (
-                  <div
+                  <Link
                     key={post.id}
-                    onClick={() => {
-                      setSelectedCategory('Blog');
-                      navigate('/blog');
-                    }}
-                    className="group p-4 rounded-2xl bg-[#14151C] hover:bg-[#181922] border border-[#232534] hover:border-cyan-500/40 transition-all cursor-pointer flex flex-col justify-between"
+                    to={`/journal/${encodeURIComponent(post.slug)}`}
+                    className="group p-4 rounded-2xl bg-[#14151C] hover:bg-[#181922] border border-[#232534] hover:border-cyan-500/40 transition-all flex flex-col justify-between"
                   >
                     <div>
                       <div className="aspect-video w-full rounded-xl overflow-hidden mb-3 bg-black/40">
@@ -1352,12 +1414,12 @@ export default function App() {
                     </div>
 
                     <div className="mt-4 pt-3 border-t border-[#1E202B] flex items-center justify-between text-[11px] text-neutral-400">
-                      <span>{post.readTimeMinutes || 6} min read</span>
+                      <span>{post.readTimeMinutes || 6} {t.blogReadTime}</span>
                       <span className="text-cyan-400 font-semibold group-hover:translate-x-0.5 transition-transform">
                         {lang === 'ar' ? 'قراءة المقال ←' : 'Read Article →'}
                       </span>
                     </div>
-                  </div>
+                  </Link>
                 ))}
               </div>
             </div>
@@ -1368,10 +1430,8 @@ export default function App() {
       {/* 3. Global Footer */}
       <Footer
         lang={lang}
-        onOpenLegalModal={(type) => setLegalModalType(type)}
         onOpenBlog={() => {
           setSelectedCategory('Blog');
-          navigate('/blog');
         }}
       />
 
@@ -1414,7 +1474,7 @@ export default function App() {
           <React.Suspense
             fallback={
               <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-xl text-neutral-300 text-xs font-bold">
-                Loading Admin...
+                {t.loadingAdminLabel}
               </div>
             }
           >
@@ -1439,12 +1499,6 @@ export default function App() {
           </React.Suspense>
         </ErrorBoundary>
       )}
-
-      <LegalModals
-        type={legalModalType}
-        onClose={() => setLegalModalType(null)}
-        lang={lang}
-      />
     </div>
   );
 }

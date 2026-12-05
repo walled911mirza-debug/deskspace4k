@@ -1,17 +1,34 @@
 import { useEffect } from 'react';
-import { Language, Wallpaper } from '../types';
+import { BlogPost, Language, LegalPageType, Wallpaper } from '../types';
 import { cleanWallpaperTitle, extractResolutionFromTitle } from './titleSanitizer';
 import { isVideoUrl } from './mediaUtils';
 
 export const SITE_NAME = 'DeskSpace4K';
 export const WALLPAPER_JSONLD_SCRIPT_ID = 'deskspace-wallpaper-jsonld';
+export const PAGE_JSONLD_SCRIPT_ID = 'deskspace-page-jsonld';
 const DEFAULT_OG_IMAGE_PATH = '/wallpapers/wallpaper_space_nebula_1792241809155.jpg';
 
-function getOriginSafe(): string {
+export function getSiteOrigin(): string {
+  const envUrl = (import.meta as any)?.env?.VITE_SITE_URL;
+  if (typeof envUrl === 'string' && /^https?:\/\/[^/]+/i.test(envUrl.trim())) {
+    return envUrl.trim().replace(/\/+$/, '');
+  }
   if (typeof window !== 'undefined' && window.location?.origin) {
     return window.location.origin.replace(/\/+$/, '');
   }
   return 'https://deskspace4k.com';
+}
+
+export function getSiteDomain(): string {
+  try {
+    return new URL(getSiteOrigin()).hostname;
+  } catch {
+    return 'deskspace4k.com';
+  }
+}
+
+function getOriginSafe(): string {
+  return getSiteOrigin();
 }
 
 function resolvePublicMediaUrl(rawUrl: string | undefined | null, fallbackUrl?: string): string {
@@ -449,6 +466,232 @@ export class SEOManager {
       'Wallpaper 4K, 4K Desktop Backgrounds, Live Wallpapers, Anime 4K, Ultra HD Wallpapers.'
     );
     SEOManager.upsertLinkTag('canonical', `${origin}/`);
+  }
+
+  static updateRouteSEO(options: {
+    title: string;
+    description: string;
+    path?: string;
+    keywords?: string;
+    lang?: Language;
+    ogType?: 'website' | 'article';
+    imageUrl?: string;
+    jsonLd?: Record<string, unknown> | null;
+  }): void {
+    if (typeof document === 'undefined') return;
+    const origin = getOriginSafe();
+    const rawPath =
+      options.path ||
+      (typeof window !== 'undefined' && window.location?.pathname ? window.location.pathname : '/');
+    const cleanPath = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
+    const canonical = `${origin}${cleanPath === '/' ? '/' : cleanPath.replace(/\/+$/, '')}`;
+    const ogImage = resolvePublicMediaUrl(options.imageUrl, `${origin}${DEFAULT_OG_IMAGE_PATH}`);
+
+    document.title = options.title;
+    SEOManager.removeWallpaperJsonLd();
+    SEOManager.removeMetaTag('property', 'og:video');
+    SEOManager.removeMetaTag('property', 'og:image:width');
+    SEOManager.removeMetaTag('property', 'og:image:height');
+    SEOManager.removeMetaTag('property', 'og:image:alt');
+
+    SEOManager.upsertMetaTag('name', 'description', options.description);
+    if (options.keywords) {
+      SEOManager.upsertMetaTag('name', 'keywords', options.keywords);
+    }
+    SEOManager.upsertLinkTag('canonical', canonical);
+
+    SEOManager.upsertMetaTag('property', 'og:type', options.ogType || 'website');
+    SEOManager.upsertMetaTag('property', 'og:site_name', SITE_NAME);
+    SEOManager.upsertMetaTag('property', 'og:title', options.title);
+    SEOManager.upsertMetaTag('property', 'og:description', options.description);
+    SEOManager.upsertMetaTag('property', 'og:url', canonical);
+    SEOManager.upsertMetaTag('property', 'og:image', ogImage);
+
+    SEOManager.upsertMetaTag('name', 'twitter:card', 'summary_large_image');
+    SEOManager.upsertMetaTag('name', 'twitter:title', options.title);
+    SEOManager.upsertMetaTag('name', 'twitter:description', options.description);
+    SEOManager.upsertMetaTag('name', 'twitter:image', ogImage);
+
+    if (options.jsonLd) {
+      SEOManager.injectJsonLd(options.jsonLd, PAGE_JSONLD_SCRIPT_ID);
+    } else {
+      SEOManager.removeWallpaperJsonLd(PAGE_JSONLD_SCRIPT_ID);
+    }
+  }
+
+  static updateLegalPageSEO(type: LegalPageType, lang: Language = 'en'): void {
+    const origin = getOriginSafe();
+    const metaByType: Record<
+      LegalPageType,
+      {
+        path: string;
+        schemaType: string;
+        titleEn: string;
+        titleAr: string;
+        descEn: string;
+        descAr: string;
+      }
+    > = {
+      privacy: {
+        path: '/privacy-policy',
+        schemaType: 'WebPage',
+        titleEn: `Privacy Policy · ${SITE_NAME}`,
+        titleAr: `سياسة الخصوصية · ${SITE_NAME}`,
+        descEn:
+          'DeskSpace4K Privacy Policy detailing cookies, Google AdSense DART policies, GDPR rights, CCPA compliance, and local preference storage.',
+        descAr:
+          'سياسة الخصوصية لمنصة DeskSpace4K وتفاصيل ملفات تعريف الارتباط، سياسات Google AdSense، وحقوق حماية البيانات GDPR و CCPA.',
+      },
+      terms: {
+        path: '/terms',
+        schemaType: 'WebPage',
+        titleEn: `Terms of Service · ${SITE_NAME}`,
+        titleAr: `الشروط والأحكام · ${SITE_NAME}`,
+        descEn:
+          'Read DeskSpace4K Terms of Service covering our free personal wallpaper license, acceptable usage rules, and platform guidelines.',
+        descAr:
+          'اطلع على شروط الاستخدام وترخيص الاستعمال الشخصي المجاني للخلفيات وقواعد السلوك على منصة DeskSpace4K.',
+      },
+      about: {
+        path: '/about',
+        schemaType: 'AboutPage',
+        titleEn: `About DeskSpace4K · Ultra HD 4K & Live Wallpapers`,
+        titleAr: `من نحن · منصة DeskSpace4K لخلفيات 4K`,
+        descEn:
+          'Learn about DeskSpace4K, our curated 3840x2160 wallpaper standards, client-side HTML5 cropping tools, and bilingual display journal.',
+        descAr:
+          'تعرف على منصة DeskSpace4K ومعايير جودة خلفيات 3840×2160 وأدوات الاقتطاع المحلية والمجلة التقنية المتخصصة بالشاشات.',
+      },
+      contact: {
+        path: '/contact',
+        schemaType: 'ContactPage',
+        titleEn: `Contact Us · ${SITE_NAME}`,
+        titleAr: `اتصل بنا · ${SITE_NAME}`,
+        descEn:
+          'Contact the DeskSpace4K editorial and support team for general inquiries, partnerships, technical feedback, or DMCA notices.',
+        descAr:
+          'تواصل مباشرة مع فريق التحرير والدعم الفني في DeskSpace4K للاستفسارات العامة والشراكات وبلاغات حقوق الملكية.',
+      },
+      dmca: {
+        path: '/dmca',
+        schemaType: 'WebPage',
+        titleEn: `DMCA & Copyright Policy · ${SITE_NAME}`,
+        titleAr: `سياسة حقوق الملكية الفكرية DMCA · ${SITE_NAME}`,
+        descEn:
+          'Official DMCA copyright compliance and takedown notification procedure for artists and copyright owners on DeskSpace4K.',
+        descAr:
+          'إجراءات الامتثال لقانون حقوق الملكية الفكرية DMCA وتقديم طلبات الإزالة لأصحاب الحقوق على DeskSpace4K.',
+      },
+    };
+
+    const meta = metaByType[type];
+    const title = lang === 'ar' ? meta.titleAr : meta.titleEn;
+    const description = lang === 'ar' ? meta.descAr : meta.descEn;
+    const url = `${origin}${meta.path}`;
+
+    const jsonLd: Record<string, unknown> = {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': meta.schemaType,
+          '@id': `${url}#webpage`,
+          url,
+          name: title,
+          description,
+          inLanguage: lang,
+          isPartOf: {
+            '@type': 'WebSite',
+            name: SITE_NAME,
+            url: `${origin}/`,
+          },
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: SITE_NAME, item: `${origin}/` },
+            { '@type': 'ListItem', position: 2, name: title, item: url },
+          ],
+        },
+      ],
+    };
+
+    SEOManager.updateRouteSEO({
+      title,
+      description,
+      path: meta.path,
+      keywords: `${SITE_NAME}, ${type}, 4K Wallpapers, Legal, Policies`,
+      lang,
+      ogType: 'website',
+      jsonLd,
+    });
+  }
+
+  static updateBlogPostSEO(post: BlogPost, lang: Language = 'en'): void {
+    const origin = getOriginSafe();
+    const postTitle =
+      typeof post.title === 'object' && post.title
+        ? post.title[lang] || post.title.en || post.title.ar || SITE_NAME
+        : String(post.title || SITE_NAME);
+    const postExcerpt =
+      typeof post.excerpt === 'object' && post.excerpt
+        ? post.excerpt[lang] || post.excerpt.en || post.excerpt.ar || ''
+        : String(post.excerpt || '');
+    const path = `/journal/${encodeURIComponent(post.slug)}`;
+    const canonical = `${origin}${path}`;
+    const cover = resolvePublicMediaUrl(post.coverImage, `${origin}${DEFAULT_OG_IMAGE_PATH}`);
+
+    const jsonLd: Record<string, unknown> = {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'Article',
+          '@id': `${canonical}#article`,
+          headline: postTitle,
+          description: postExcerpt,
+          image: cover,
+          datePublished: post.publishedAt,
+          inLanguage: lang,
+          keywords: Array.isArray(post.tags) ? post.tags.join(', ') : '',
+          author: {
+            '@type': 'Organization',
+            name: post.author?.name || SITE_NAME,
+          },
+          publisher: {
+            '@type': 'Organization',
+            name: SITE_NAME,
+            url: `${origin}/`,
+          },
+          mainEntityOfPage: {
+            '@type': 'WebPage',
+            '@id': canonical,
+          },
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: SITE_NAME, item: `${origin}/` },
+            {
+              '@type': 'ListItem',
+              position: 2,
+              name: lang === 'ar' ? 'المدونة' : 'Journal',
+              item: `${origin}/journal`,
+            },
+            { '@type': 'ListItem', position: 3, name: postTitle, item: canonical },
+          ],
+        },
+      ],
+    };
+
+    SEOManager.updateRouteSEO({
+      title: `${postTitle} · ${SITE_NAME}`,
+      description: postExcerpt.slice(0, 160),
+      path,
+      keywords: Array.isArray(post.tags) ? post.tags.join(', ') : SITE_NAME,
+      lang,
+      ogType: 'article',
+      imageUrl: cover,
+      jsonLd,
+    });
   }
 }
 

@@ -2,7 +2,8 @@ export type Category = 'Anime' | 'Gaming' | 'Nature' | 'Space' | 'Cars' | 'Minim
 
 export type Language = 'en' | 'ar';
 
-export type LegalModalType = 'about' | 'contact' | 'privacy' | 'terms' | 'dmca' | null;
+export type LegalPageType = 'about' | 'contact' | 'privacy' | 'terms' | 'dmca';
+export type LegalModalType = LegalPageType | null;
 
 export interface Wallpaper {
   id: string;

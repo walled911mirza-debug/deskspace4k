@@ -30,6 +30,7 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
   onOpenDetails,
 }) => {
   const cardRef = useRef<HTMLElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const playPromiseRef = useRef<Promise<void> | null>(null);
   const hoverDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -176,6 +177,14 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
     gridVideoCandidate,
     currentTitle,
   ]);
+
+  // Ensure cached browser images render immediately without remaining hidden behind opacity-0
+  useEffect(() => {
+    const imgEl = imgRef.current;
+    if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+      setImageLoaded(true);
+    }
+  }, [currentImgSrc]);
 
   // Component lifecycle: ensure cleanup of timers and media decoding buffers on unmount
   useEffect(() => {
@@ -410,6 +419,7 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
         ) : (
           /* High-Resolution Static 4K Poster */
           <img
+            ref={imgRef}
             src={currentImgSrc || getCategoryFallback(wallpaper.category)}
             alt={`${currentTitle} - 4K Ultra HD Desktop Wallpaper (${wallpaper.resolution || '3840×2160'}) - ${wallpaper.category}`}
             loading="lazy"
@@ -426,7 +436,7 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
           />
         )}
 
-        {/* Video Player: Strictly uses lightweight preview_url video in grid when video-only, or lazy-loads on 150ms hover */}
+        {/* Video Player: Strictly uses lightweight preview_url video in grid with preload="metadata" so poster stays crisp until playback */}
         {shouldRenderVideo && (
           <video
             ref={videoRef}
@@ -435,7 +445,7 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
             loop
             muted
             playsInline
-            preload={shouldAutoPlayPreviewVideo ? 'metadata' : 'auto'}
+            preload="metadata"
             autoPlay
             onLoadedData={() => setImageLoaded(true)}
             onPlaying={() => setIsVideoPlaying(true)}

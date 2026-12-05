@@ -53,23 +53,62 @@ function resolveSiteBaseUrl(req: express.Request): string {
 
 const BLOG_SITEMAP_ENTRIES = [
   {
+    slug: 'choose-best-4k-wallpaper-oled-ips-minimize-eye-strain',
     title: 'How to Choose the Best 4K Wallpapers for OLED & IPS Displays to Minimize Eye Strain',
     caption: 'In-depth guide on display physics, contrast ratios, and chromatic calibration.',
     coverImage: '/wallpapers/wallpaper_space_nebula_1792241809155.jpg',
     lastmod: '2026-10-17',
   },
   {
+    slug: 'optimal-monitor-settings-dynamic-wallpapers-workplace-focus',
     title: 'Optimal Monitor Settings & Dynamic Wallpapers to Boost Workplace Focus',
     caption: 'Display scaling ratios, color temperature targets, and tranquil dynamic visual anchors.',
     coverImage: '/wallpapers/wallpaper_nature_mountains_1792241809437.jpg',
     lastmod: '2026-10-16',
   },
   {
+    slug: 'static-vs-animated-live-wallpapers-system-performance-benchmarks',
     title: 'Static vs. Animated Live Wallpapers: System Performance Benchmarks',
     caption: 'Hardware video decoding, VRAM consumption, and frame pacing benchmarks.',
     coverImage: '/wallpapers/wallpaper_gaming_cyberpunk_1792241811144.jpg',
     lastmod: '2026-10-15',
   },
+  {
+    slug: 'how-to-calibrate-4k-oled-ips-monitors-true-color-accuracy',
+    title: 'How to Calibrate 4K OLED & IPS Monitors for True Color Accuracy',
+    caption: 'Practical engineering walkthrough covering 6500K D65 white point, gamma 2.2, sRGB clamp, and OLED black-floor calibration.',
+    coverImage: '/wallpapers/wallpaper_space_nebula_1792241809155.jpg',
+    lastmod: '2026-10-18',
+  },
+  {
+    slug: 'choosing-right-aspect-ratio-16-9-vs-21-9-ultrawide-vs-9-16-mobile',
+    title: 'Choosing the Right Aspect Ratio (16:9, 21:9 Ultrawide, and 9:16 Mobile)',
+    caption: 'Prevent stretched compositions and cropped subjects by matching wallpaper geometry to your monitor and smartphone.',
+    coverImage: '/wallpapers/wallpaper_supercar_neon_1792241811336.jpg',
+    lastmod: '2026-10-19',
+  },
+  {
+    slug: 'how-browser-canvas-cropping-preserves-image-sharpness',
+    title: 'How Browser-Based Canvas Cropping Preserves Image Sharpness',
+    caption: 'Inside DeskSpace4K client-side HTML5 Canvas cover-fit cropping, resampling interpolation, and high-quality JPEG export.',
+    coverImage: '/wallpapers/wallpaper_anime_scenery_1792241811689.jpg',
+    lastmod: '2026-10-20',
+  },
+  {
+    slug: 'best-practices-organizing-dual-monitor-4k-desktop-setups',
+    title: 'Best Practices for Organizing Dual-Monitor 4K Desktop Setups',
+    caption: 'Horizontal + vertical monitor pairings, unified color palettes, per-display wallpaper curation, and workspace ergonomics.',
+    coverImage: '/wallpapers/wallpaper_nature_mountains_1792241809437.jpg',
+    lastmod: '2026-10-21',
+  },
+];
+
+const LEGAL_SITEMAP_ROUTES = [
+  { path: '/about', priority: '0.7' },
+  { path: '/contact', priority: '0.7' },
+  { path: '/privacy-policy', priority: '0.7' },
+  { path: '/terms', priority: '0.7' },
+  { path: '/dmca', priority: '0.7' },
 ];
 
 // Strict timeout helper to prevent hanging outbound requests
@@ -161,8 +200,8 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '10mb' }));
 
-  // Dynamic SEO Sitemap (includes all pages, categories, and Google Image Sitemap tags)
-  app.get('/sitemap.xml', (req, res) => {
+  // Dynamic SEO Sitemap (includes all pages, legal routes, journal articles, live Supabase rows, and Google Image Sitemap tags)
+  app.get('/sitemap.xml', async (req, res) => {
     try {
       const baseUrl = resolveSiteBaseUrl(req);
       const today = new Date().toISOString().split('T')[0];
@@ -179,6 +218,72 @@ async function startServer() {
         wallpapersList = [];
       }
 
+      // Safely merge live Supabase public.wallpapers records when environment variables are available
+      const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+      const supabaseKey = (process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '').trim();
+      if (supabaseUrl && supabaseKey) {
+        try {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 2500);
+          const queryParams = new URLSearchParams({
+            select: 'id,slug,title,description,resolution,category,is_live,is_mobile,device_format,poster_url,thumbnail_url,image_url,preview_url,full_url,created_at',
+            order: 'created_at.desc',
+            limit: '1000',
+          });
+          const sbRes = await fetch(`${supabaseUrl}/rest/v1/wallpapers?${queryParams.toString()}`, {
+            headers: {
+              apikey: supabaseKey,
+              Authorization: `Bearer ${supabaseKey}`,
+              Accept: 'application/json',
+            },
+            signal: controller.signal,
+          });
+          clearTimeout(timeoutId);
+
+          if (sbRes.ok) {
+            const rows = await sbRes.json();
+            if (Array.isArray(rows) && rows.length > 0) {
+              const seenKeys = new Set<string>();
+              const merged: any[] = [];
+              const normalizeRow = (row: any) => ({
+                id: String(row.id || ''),
+                slug: row.slug || String(row.id || ''),
+                title: row.title || '4K Wallpaper',
+                description: row.description || '',
+                resolution: row.resolution || '3840x2160',
+                category: row.category || 'Space',
+                isLive: Boolean(row.is_live),
+                isMobile: Boolean(row.is_mobile || row.device_format === 'mobile'),
+                deviceFormat: row.device_format,
+                posterUrl: row.poster_url || row.thumbnail_url || row.image_url || row.preview_url || row.full_url || '',
+                thumbnailUrl: row.thumbnail_url || row.poster_url || row.image_url || '',
+                url: row.image_url || row.full_url || row.preview_url || '',
+                createdAt: row.created_at || today,
+              });
+
+              for (const row of rows) {
+                const norm = normalizeRow(row);
+                const key = (norm.slug || norm.id).toLowerCase();
+                if (key && !seenKeys.has(key)) {
+                  seenKeys.add(key);
+                  merged.push(norm);
+                }
+              }
+              for (const item of wallpapersList) {
+                const key = String(item.slug || item.id || '').toLowerCase();
+                if (key && !seenKeys.has(key)) {
+                  seenKeys.add(key);
+                  merged.push(item);
+                }
+              }
+              wallpapersList = merged;
+            }
+          }
+        } catch {
+          // Keep local wallpapers.json list if Supabase query times out or fails
+        }
+      }
+
       const toAbsoluteUrl = (mediaPath: string) => {
         if (!mediaPath) return '';
         if (mediaPath.startsWith('http://') || mediaPath.startsWith('https://')) return mediaPath;
@@ -186,14 +291,20 @@ async function startServer() {
         return `${baseUrl}${normalized}`;
       };
 
-      const desktopWallpapers = wallpapersList.filter((w) => !w.isMobile && w.deviceFormat !== 'mobile');
-      const mobileWallpapers = wallpapersList.filter((w) => w.isMobile || w.deviceFormat === 'mobile');
+      const isImageCandidate = (urlStr: string) => {
+        if (!urlStr) return false;
+        return !/\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(urlStr);
+      };
+
+      const desktopWallpapers = wallpapersList.filter((w) => !w.isMobile && w.deviceFormat !== 'mobile').slice(0, 60);
+      const mobileWallpapers = wallpapersList.filter((w) => w.isMobile || w.deviceFormat === 'mobile').slice(0, 60);
 
       const buildImageNodes = (items: any[]) =>
         items
           .map((w) => {
-            const imgUrl = toAbsoluteUrl(w.posterUrl || w.thumbnailUrl || w.url || '');
-            if (!imgUrl) return '';
+            const rawImg = w.posterUrl || w.thumbnailUrl || (isImageCandidate(w.url) ? w.url : '');
+            const imgUrl = toAbsoluteUrl(rawImg || '');
+            if (!imgUrl || !isImageCandidate(imgUrl)) return '';
             const title = typeof w.title === 'object' ? (w.title.en || w.title.ar || '') : String(w.title || '');
             const desc = typeof w.description === 'object' ? (w.description.en || '') : String(w.description || '');
             const caption = `${desc} (${w.resolution || '3840x2160'})`.trim();
@@ -214,6 +325,29 @@ async function startServer() {
     </image:image>`
       ).join('\n');
 
+      const journalArticleNodes = BLOG_SITEMAP_ENTRIES.map(
+        (b) => `  <url>
+    <loc>${escapeXml(`${baseUrl}/journal/${b.slug}`)}</loc>
+    <lastmod>${escapeXml(b.lastmod)}</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+    <image:image>
+      <image:loc>${escapeXml(toAbsoluteUrl(b.coverImage))}</image:loc>
+      <image:title>${escapeXml(b.title)}</image:title>
+      <image:caption>${escapeXml(b.caption)}</image:caption>
+    </image:image>
+  </url>`
+      ).join('\n');
+
+      const legalUrlNodes = LEGAL_SITEMAP_ROUTES.map(
+        (r) => `  <url>
+    <loc>${escapeXml(`${baseUrl}${r.path}`)}</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>${r.priority}</priority>
+  </url>`
+      ).join('\n');
+
       const wallpaperUrlNodes = wallpapersList
         .map((w) => {
           const identifier = encodeURIComponent(w.slug || w.id);
@@ -225,8 +359,7 @@ async function startServer() {
     <lastmod>${escapeXml(lastmod)}</lastmod>
     <changefreq>weekly</changefreq>
     <priority>${priority}</priority>
-${imgNode}
-  </url>`;
+${imgNode ? `${imgNode}\n` : ''}  </url>`;
         })
         .join('\n');
 
@@ -255,12 +388,20 @@ ${buildImageNodes(mobileWallpapers)}
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>${escapeXml(`${baseUrl}/blog`)}</loc>
-    <lastmod>2026-10-17</lastmod>
+    <loc>${escapeXml(`${baseUrl}/journal`)}</loc>
+    <lastmod>2026-10-21</lastmod>
     <changefreq>weekly</changefreq>
-    <priority>0.85</priority>
+    <priority>0.9</priority>
 ${blogImageNodes}
   </url>
+  <url>
+    <loc>${escapeXml(`${baseUrl}/blog`)}</loc>
+    <lastmod>2026-10-21</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+${journalArticleNodes}
+${legalUrlNodes}
 ${wallpaperUrlNodes}
 </urlset>`;
 
@@ -272,11 +413,29 @@ ${wallpaperUrlNodes}
     }
   });
 
-  // Dynamic robots.txt pointing crawlers to active sitemap URL
+  // Dynamic robots.txt welcoming Googlebot & Google AdSense Mediapartners-Google
   app.get('/robots.txt', (req, res) => {
     const baseUrl = resolveSiteBaseUrl(req);
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.send(`User-agent: *\nAllow: /\nDisallow: /secret-admin\nDisallow: /api/\n\nSitemap: ${baseUrl}/sitemap.xml\n`);
+    res.send(
+      [
+        'User-agent: Mediapartners-Google',
+        'Allow: /',
+        '',
+        'User-agent: Googlebot',
+        'Allow: /',
+        'Disallow: /secret-admin',
+        'Disallow: /api/',
+        '',
+        'User-agent: *',
+        'Allow: /',
+        'Disallow: /secret-admin',
+        'Disallow: /api/',
+        '',
+        `Sitemap: ${baseUrl}/sitemap.xml`,
+        '',
+      ].join('\n')
+    );
   });
 
   // Serve static files from public directory

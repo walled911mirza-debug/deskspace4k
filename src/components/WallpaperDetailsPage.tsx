@@ -174,9 +174,11 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(true);
   const [videoError, setVideoError] = useState(false);
+  const [isVideoReady, setIsVideoReady] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
   const [fallbackLevel, setFallbackLevel] = useState(0);
 
+  const posterImgRef = useRef<HTMLImageElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const theaterRef = useRef<HTMLDivElement>(null);
   const resDropdownRef = useRef<HTMLDivElement>(null);
@@ -228,6 +230,7 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
 
     // Immediately reset media and playback state
     setImageLoaded(false);
+    setIsVideoReady(false);
     setPreviewImgUrl('');
     setResolvedVideoSource('');
     setVideoError(false);
@@ -379,6 +382,13 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
       }
     };
   }, [routeIdentifier, initialWallpaper?.id, allWallpapers, lang, retryCount]);
+
+  useEffect(() => {
+    const imgEl = posterImgRef.current;
+    if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+      setImageLoaded(true);
+    }
+  }, [previewImgUrl]);
 
   const t = translations[lang];
 
@@ -917,12 +927,14 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
           {/* 4K Resolution & Live Motion Badges */}
           <div className="flex items-center gap-2">
             <span className="px-2.5 py-1 rounded-lg bg-cyan-500/10 border border-cyan-500/25 text-cyan-300 font-mono text-[11px] font-bold">
-              {isCurrentMobile ? `Mobile 9:16 · ${resolutionBadge}` : `4K UHD · ${resolutionBadge}`}
+              {isCurrentMobile
+                ? `${lang === 'ar' ? 'هاتف 9:16' : 'Mobile 9:16'} · ${resolutionBadge}`
+                : `${lang === 'ar' ? 'دقة 4K' : '4K UHD'} · ${resolutionBadge}`}
             </span>
             {wallpaper.isLive && (
               <span className="px-2.5 py-1 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[11px] font-bold flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
-                <span>60 FPS Live Motion</span>
+                <span>{lang === 'ar' ? 'حركة حية 60 إطار/ث' : '60 FPS Live Motion'}</span>
               </span>
             )}
           </div>
@@ -945,71 +957,95 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
             }`}
             onClick={() => !isVideo && setIsZoomed(!isZoomed)}
           >
-            {/* Smooth Skeleton Loader during initial media load to eliminate layout shifts (CLS) */}
-            {!imageLoaded && (
-              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#07080B]/95 backdrop-blur-sm pointer-events-none transition-opacity duration-300">
+            {/* Initial Skeleton Loader shown ONLY before poster or video first frame arrives */}
+            {!imageLoaded && !isVideoReady && (
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#07080B]/90 pointer-events-none transition-opacity duration-300">
                 <div className="relative flex items-center justify-center">
                   <div className="w-14 h-14 rounded-2xl border-2 border-cyan-500/20 border-t-cyan-400 animate-spin" />
                   <Sparkles className="w-6 h-6 text-cyan-400 absolute animate-pulse" />
                 </div>
                 <div className="mt-4 flex flex-col items-center gap-1 text-center px-4">
                   <span className="text-xs font-mono font-bold tracking-wider text-neutral-200">
-                    {lang === 'ar' ? 'جاري تهيئة دقة 4K فائقة الوضوح...' : 'Buffering 4K Ultra HD Master...'}
+                    {lang === 'ar' ? 'جاري تهيئة دقة 4K فائقة الوضوح...' : 'Preparing 4K Ultra HD Preview...'}
                   </span>
                   <span className="text-[10px] text-cyan-400 font-mono">
-                    {resolutionBadge} · {wallpaper.isLive ? '60 FPS Live Motion' : 'Calibrated HDR Preview'}
+                    {resolutionBadge} ·{' '}
+                    {wallpaper.isLive
+                      ? lang === 'ar'
+                        ? 'حركة حية 60 إطار/ث'
+                        : '60 FPS Live Motion'
+                      : lang === 'ar'
+                      ? 'معايرة HDR عالية الدقة'
+                      : 'Calibrated HDR Preview'}
                   </span>
                 </div>
               </div>
             )}
 
-            {isVideo ? (
-              resolvedVideoSource && resolvedVideoSource.trim() !== '' ? (
-                <video
-                  ref={videoRef}
-                  src={resolvedVideoSource}
-                  poster={(previewImgUrl && !isVideoUrl(previewImgUrl) ? previewImgUrl : '') || wallpaper.posterUrl || undefined}
-                  autoPlay
-                  loop
-                  muted={isMuted}
-                  playsInline
-                  preload="none"
-                  onLoadedData={() => setImageLoaded(true)}
-                  onError={() => {
-                    console.warn(`Video playback error for ${wallpaper.id}, falling back to static 4K image.`);
-                    markUrlAsFailed(resolvedVideoSource);
-                    setVideoError(true);
-                    setPreviewImgUrl(
-                      wallpaper.posterUrl ||
-                        wallpaper.thumbnailUrl ||
-                        getDarkNeonPlaceholder(currentTitle, wallpaper.category)
-                    );
-                  }}
-                  className="w-full h-full object-contain max-h-[78vh] select-none transform-gpu will-change-transform [transform:translate3d(0,0,0)]"
-                />
-              ) : null
-            ) : previewImgUrl && previewImgUrl.trim() !== '' ? (
+            {/* Always keep crisp poster thumbnail visible immediately while background video buffers */}
+            {previewImgUrl && previewImgUrl.trim() !== '' && (
               <img
+                ref={posterImgRef}
                 src={previewImgUrl}
                 alt={`${currentTitle} - 4K Ultra HD Desktop Wallpaper (${resolutionBadge})`}
-                loading="lazy"
                 decoding="async"
+                referrerPolicy="no-referrer"
                 onLoad={() => setImageLoaded(true)}
                 onError={handleImageError}
                 className={`w-full h-full object-contain max-h-[78vh] transition-transform duration-500 select-none transform-gpu will-change-transform [transform:translate3d(0,0,0)] ${
-                  isZoomed ? 'scale-125' : 'scale-100'
+                  !isVideo && isZoomed ? 'scale-125' : 'scale-100'
                 }`}
               />
-            ) : null}
+            )}
+
+            {/* Layer Live Video seamlessly on top once frames buffer cleanly */}
+            {isVideo && resolvedVideoSource && resolvedVideoSource.trim() !== '' && (
+              <video
+                ref={videoRef}
+                src={resolvedVideoSource}
+                poster={(previewImgUrl && !isVideoUrl(previewImgUrl) ? previewImgUrl : '') || wallpaper.posterUrl || undefined}
+                autoPlay
+                loop
+                muted={isMuted}
+                playsInline
+                preload="metadata"
+                onLoadedData={() => {
+                  setIsVideoReady(true);
+                  setImageLoaded(true);
+                }}
+                onCanPlay={() => {
+                  setIsVideoReady(true);
+                  setImageLoaded(true);
+                }}
+                onPlaying={() => {
+                  setIsVideoReady(true);
+                  setImageLoaded(true);
+                }}
+                onError={() => {
+                  console.warn(`Video playback error for ${wallpaper.id}, falling back to static 4K image.`);
+                  markUrlAsFailed(resolvedVideoSource);
+                  setVideoError(true);
+                  setIsVideoReady(false);
+                  setPreviewImgUrl(
+                    wallpaper.posterUrl ||
+                      wallpaper.thumbnailUrl ||
+                      getDarkNeonPlaceholder(currentTitle, wallpaper.category)
+                  );
+                }}
+                className={`absolute inset-0 w-full h-full object-contain max-h-[78vh] select-none transition-opacity duration-300 transform-gpu will-change-transform [transform:translate3d(0,0,0)] ${
+                  isVideoReady ? 'opacity-100' : 'opacity-0'
+                }`}
+              />
+            )}
 
             {/* Subtle Overlay Controls for Video */}
             {isVideo && (
-              <div className="absolute bottom-4 inset-x-4 sm:inset-x-8 p-3 rounded-2xl bg-black/70 backdrop-blur-xl border border-white/10 flex items-center justify-between gap-4 opacity-90 hover:opacity-100 transition-opacity">
+              <div className="absolute bottom-4 inset-x-4 sm:inset-x-8 p-3 rounded-2xl bg-black/70 backdrop-blur-xl border border-white/10 flex items-center justify-between gap-4 opacity-90 hover:opacity-100 transition-opacity z-20">
                 <div className="flex items-center gap-3">
                   <button
                     onClick={togglePlayPause}
                     className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
-                    title={isPlaying ? 'Pause' : 'Play'}
+                    title={isPlaying ? (lang === 'ar' ? 'إيقاف مؤقت' : 'Pause') : lang === 'ar' ? 'تشغيل' : 'Play'}
                   >
                     {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
                   </button>
@@ -1017,14 +1053,14 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
                   <button
                     onClick={toggleMute}
                     className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
-                    title={isMuted ? 'Unmute' : 'Mute'}
+                    title={isMuted ? (lang === 'ar' ? 'إلغاء الكتم' : 'Unmute') : lang === 'ar' ? 'كتم الصوت' : 'Mute'}
                   >
                     {isMuted ? <VolumeX className="w-4 h-4 text-neutral-400" /> : <Volume2 className="w-4 h-4 text-cyan-400" />}
                   </button>
 
                   <div className="hidden sm:flex items-center gap-2 text-xs font-mono text-neutral-300">
                     <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-                    <span>60 FPS Live Wallpaper Engine</span>
+                    <span>{lang === 'ar' ? 'محرك الخلفيات الحية 60 إطار/ث' : '60 FPS Live Wallpaper Engine'}</span>
                   </div>
                 </div>
 
@@ -1032,7 +1068,7 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
                   <button
                     onClick={toggleFullscreen}
                     className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
-                    title="Fullscreen Mode"
+                    title={lang === 'ar' ? 'ملء الشاشة' : 'Fullscreen Mode'}
                   >
                     <Maximize2 className="w-4 h-4" />
                   </button>
@@ -1044,8 +1080,8 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
             {!isVideo && (
               <button
                 onClick={() => setIsZoomed(!isZoomed)}
-                className="absolute top-4 right-4 p-2.5 rounded-xl bg-black/60 hover:bg-black/90 text-white border border-white/15 backdrop-blur-md opacity-80 hover:opacity-100 transition-all cursor-pointer"
-                title={isZoomed ? '100% Fit' : 'Inspect 4K Details'}
+                className="absolute top-4 right-4 p-2.5 rounded-xl bg-black/60 hover:bg-black/90 text-white border border-white/15 backdrop-blur-md opacity-80 hover:opacity-100 transition-all cursor-pointer z-20"
+                title={isZoomed ? (lang === 'ar' ? 'حجم الشاشة 100%' : '100% Fit') : lang === 'ar' ? 'معاينة تفاصيل 4K' : 'Inspect 4K Details'}
               >
                 {isZoomed ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
               </button>
@@ -1080,7 +1116,7 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
               {isCurrentMobile && (
                 <span className="text-xs font-bold px-3 py-1 rounded-full bg-fuchsia-500/15 border border-fuchsia-500/30 text-fuchsia-300 flex items-center gap-1.5">
                   <Smartphone className="w-3.5 h-3.5" />
-                  <span>9:16 Mobile Motion</span>
+                  <span>{lang === 'ar' ? 'حركة عمودية للهاتف 9:16' : '9:16 Mobile Motion'}</span>
                 </span>
               )}
             </div>
@@ -1149,7 +1185,7 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
                         </div>
                         {opt.badge && (
                           <span className="text-[9px] font-mono px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300">
-                            {opt.badge}
+                            {lang === 'ar' ? 'موصى به' : opt.badge}
                           </span>
                         )}
                       </button>
@@ -1255,7 +1291,7 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
                       ? 'bg-rose-500/20 border-rose-500/40 text-rose-400 shadow-md shadow-rose-500/20'
                       : 'bg-[#1B1D28] hover:bg-[#222534] border-[#2E3348] text-neutral-300 hover:text-white'
                   }`}
-                  title={isFavorited ? 'Favorited' : 'Favorite'}
+                  title={isFavorited ? t.removeFromFavorites : t.addToFavorites}
                 >
                   <Heart className={`w-4 h-4 ${isFavorited ? 'fill-rose-500 text-rose-500' : ''}`} />
                   <span className="text-xs font-mono font-bold">{Number(wallpaper.favorites) || 0}</span>
@@ -1264,7 +1300,7 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
                 <button
                   onClick={handleCopyLink}
                   className="flex-1 sm:flex-none min-h-[46px] min-w-[46px] p-3 rounded-xl sm:rounded-2xl bg-[#1B1D28] hover:bg-[#222534] border border-[#2E3348] text-neutral-300 hover:text-white transition-colors cursor-pointer flex items-center justify-center touch-manipulation active:scale-[0.98]"
-                  title="Copy Share Link"
+                  title={lang === 'ar' ? 'نسخ رابط المشاركة' : 'Copy Share Link'}
                 >
                   {copiedLink ? <Check className="w-4 h-4 text-green-400" /> : <Share2 className="w-4 h-4" />}
                 </button>
@@ -1446,7 +1482,13 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
             </div>
             <div className="text-sm font-black text-white font-mono">{resolutionBadge}</div>
             <div className="text-[10px] text-neutral-500 mt-0.5">
-              {isCurrentMobile ? 'Mobile 9:16 Portrait' : '4K Ultra HD (UHD)'}
+              {isCurrentMobile
+                ? lang === 'ar'
+                  ? 'هاتف ذكي رأسي 9:16'
+                  : 'Mobile 9:16 Portrait'
+                : lang === 'ar'
+                ? 'دقة 4K فائقة الوضوح'
+                : '4K Ultra HD (UHD)'}
             </div>
           </div>
 
@@ -1457,7 +1499,13 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
             </div>
             <div className="text-sm font-black text-white font-mono">{aspectRatioLabel}</div>
             <div className="text-[10px] text-neutral-500 mt-0.5">
-              {isCurrentMobile ? 'Vertical Smartphone' : 'Standard Display Spec'}
+              {isCurrentMobile
+                ? lang === 'ar'
+                  ? 'مقاس عمودي للهواتف'
+                  : 'Vertical Smartphone'
+                : lang === 'ar'
+                ? 'معيار الشاشات القياسي'
+                : 'Standard Display Spec'}
             </div>
           </div>
 
@@ -1467,10 +1515,10 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
               <span>{lang === 'ar' ? 'نوع الوسائط' : 'Media Format'}</span>
             </div>
             <div className="text-sm font-black text-white">
-              {isVideo ? 'MP4 / 60 FPS' : 'JPEG 100% Quality'}
+              {isVideo ? (lang === 'ar' ? 'فيديو MP4 · 60 إطار/ث' : 'MP4 / 60 FPS') : lang === 'ar' ? 'JPEG جودة 100%' : 'JPEG 100% Quality'}
             </div>
             <div className="text-[10px] text-neutral-500 mt-0.5">
-              {isVideo ? 'Smooth Live Motion' : 'Ultra High Definition'}
+              {isVideo ? (lang === 'ar' ? 'حركة حية انسيابية' : 'Smooth Live Motion') : lang === 'ar' ? 'وضوح فائق 4K' : 'Ultra High Definition'}
             </div>
           </div>
 
@@ -1482,7 +1530,9 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
             <div className="text-sm font-black text-white font-mono">
               {((Number(wallpaper.downloads) || 0) * 3.4 + 120).toFixed(0)}
             </div>
-            <div className="text-[10px] text-neutral-500 mt-0.5">Global Impressions</div>
+            <div className="text-[10px] text-neutral-500 mt-0.5">
+              {lang === 'ar' ? 'مرات المشاهدة' : 'Global Impressions'}
+            </div>
           </div>
 
           <div className="p-4 rounded-2xl bg-[#14151C] border border-[#212330]">
@@ -1491,7 +1541,9 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
               <span>{lang === 'ar' ? 'التحميلات' : 'Downloads'}</span>
             </div>
             <div className="text-sm font-black text-white font-mono">{Number(wallpaper.downloads) || 0}</div>
-            <div className="text-[10px] text-neutral-500 mt-0.5">Verified 4K Saves</div>
+            <div className="text-[10px] text-neutral-500 mt-0.5">
+              {lang === 'ar' ? 'عمليات حفظ موثقة' : 'Verified 4K Saves'}
+            </div>
           </div>
 
           <div className="p-4 rounded-2xl bg-[#14151C] border border-[#212330]">
@@ -1499,8 +1551,12 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
               <span>{lang === 'ar' ? 'الترخيص' : 'License'}</span>
             </div>
-            <div className="text-sm font-black text-emerald-300">Free Desktop</div>
-            <div className="text-[10px] text-neutral-500 mt-0.5">Commercial & Personal</div>
+            <div className="text-sm font-black text-emerald-300">
+              {lang === 'ar' ? 'ترخيص مجاني' : 'Free Desktop'}
+            </div>
+            <div className="text-[10px] text-neutral-500 mt-0.5">
+              {lang === 'ar' ? 'للاستخدام الشخصي المجاني' : 'Personal Desktop Use'}
+            </div>
           </div>
         </div>
       </div>
@@ -1604,7 +1660,7 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
                     {rel.isLive && (
                       <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md text-[9px] font-bold bg-rose-500/80 backdrop-blur-sm text-white flex items-center gap-1">
                         <Play className="w-2.5 h-2.5 fill-current" />
-                        <span>LIVE</span>
+                        <span>{lang === 'ar' ? 'حي' : 'LIVE'}</span>
                       </span>
                     )}
                   </div>
@@ -1613,7 +1669,7 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
                       {relTitle}
                     </h4>
                     <div className="flex items-center justify-between text-[10px] text-neutral-400 mt-1">
-                      <span>{rel.category}</span>
+                      <span>{t.categories[rel.category] || rel.category}</span>
                       <span className="font-mono text-cyan-400/90 font-semibold">{relRes}</span>
                     </div>
                   </div>

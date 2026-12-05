@@ -53,6 +53,21 @@ const baseTranslations = {
     blogPostCommentBtn: 'Publish Comment',
     blogRelatedWallpaper: 'Featured in this article',
     blogGetWallpaper: 'Download 4K Wallpaper',
+    blogBackToIndex: 'All Journal Articles',
+    blogTocTitle: 'Table of Contents',
+    blogFeaturedLabel: 'Featured',
+    blogEditorialBadge: 'Editorial',
+    blogOfficialEditorial: 'Official Editorial Team',
+    blogCommentPublished: 'Comment published successfully!',
+    blogCommentMarkdownHint: 'Markdown supported · Be courteous',
+    blogCuratedArticles: 'Curated Articles',
+    matchingQueryLabel: 'matching',
+    clearLabel: 'Clear',
+    noWatermarksBadge: 'No Watermarks',
+    licenseFreeBadge: '100% Free Personal License',
+    uhdGuaranteedBadge: 'Ultra HD Guaranteed',
+    legalRegistryBadge: 'DeskSpace4K Legal & Policy Registry · 2026',
+    loadingAdminLabel: 'Loading Admin...',
 
     // Categories
     categories: {
@@ -343,6 +358,21 @@ const baseTranslations = {
     blogPostCommentBtn: 'نشر التعليق',
     blogRelatedWallpaper: 'الخلفية المميزة في هذا المقال',
     blogGetWallpaper: 'تحميل خلفية الشاشة بدقة 4K',
+    blogBackToIndex: 'العودة لجميع المقالات',
+    blogTocTitle: 'محتويات المقال',
+    blogFeaturedLabel: 'مقال مميز',
+    blogEditorialBadge: 'تحريري معتمد',
+    blogOfficialEditorial: 'فريق التحرير الرسمي',
+    blogCommentPublished: 'تم نشر تعليقك بنجاح!',
+    blogCommentMarkdownHint: 'يدعم تنسيق النص · يرجى الالتزام بآداب الحوار',
+    blogCuratedArticles: 'مقالات تقنية منسقة',
+    matchingQueryLabel: 'مطابقة للبحث',
+    clearLabel: 'مسح',
+    noWatermarksBadge: 'بدون علامات مائية',
+    licenseFreeBadge: 'ترخيص استخدام شخصي مجاني 100%',
+    uhdGuaranteedBadge: 'جودة Ultra HD مضمونة',
+    legalRegistryBadge: 'سجل السياسات والامتثال الرسمي لديسك سبيس 4K · 2026',
+    loadingAdminLabel: 'جاري تحميل لوحة التحكم...',
 
     // Categories
     categories: {
