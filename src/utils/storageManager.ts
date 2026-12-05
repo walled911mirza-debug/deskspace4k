@@ -1204,7 +1204,7 @@ export function safeLoadBlogPosts(): BlogPost[] {
     if (raw !== null) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        return parsed
+        const sanitized = parsed
           .filter((p: any) => p && p.id && !deletedIds.has(p.id))
           .map((p: any) => {
             let safeTitle = p.title;
@@ -1240,6 +1240,12 @@ export function safeLoadBlogPosts(): BlogPost[] {
               tags: Array.isArray(p.tags) ? p.tags : [],
             };
           });
+
+        const existingIds = new Set(sanitized.map((p) => p.id));
+        const missingDefaults = baseBlogPosts.filter(
+          (p) => p && p.id && !existingIds.has(p.id) && !deletedIds.has(p.id)
+        );
+        return [...sanitized, ...missingDefaults];
       }
     }
 

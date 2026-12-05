@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Language, LegalModalType } from '../types';
 import { translations } from '../translations';
+import { getSiteDomain } from '../utils/seo';
 
 interface LegalModalsProps {
   type: LegalModalType;
@@ -40,6 +41,7 @@ export const LegalModals: React.FC<LegalModalsProps> = ({
 
   if (!type) return null;
   const t = translations[lang];
+  const siteDomain = getSiteDomain();
 
   const handleContactSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -298,7 +300,7 @@ export const LegalModals: React.FC<LegalModalsProps> = ({
             <p>
               {lang === 'ar'
                 ? 'في ديسك سبيس 4K (DeskSpace4K)، يُعتبر الحفاظ على خصوصية الزوار أولوية قصوى. توضح هذه الوثيقة نوعية المعلومات التي نقوم بجمعها وكيفية استخدامها وحمايتها، بما يتطابق بالكامل مع سياسات برنامج إعلانات Google AdSense واللوائح الدولية لحماية البيانات.'
-                : 'At DeskSpace4K, accessible from deskspace4k.com, visitor privacy is of paramount importance. This Privacy Policy document outlines the types of personal and technical data collected, recorded, and utilized by DeskSpace4K, ensuring comprehensive compliance with Google AdSense publisher requirements, the EU General Data Protection Regulation (GDPR), and the California Consumer Privacy Act (CCPA).'}
+                : `At DeskSpace4K, accessible from ${siteDomain}, visitor privacy is of paramount importance. This Privacy Policy document outlines the types of personal and technical data collected, recorded, and utilized by DeskSpace4K, ensuring comprehensive compliance with Google AdSense publisher requirements, the EU General Data Protection Regulation (GDPR), and the California Consumer Privacy Act (CCPA).`}
             </p>
 
             {/* Section 1: Log Files */}
@@ -320,7 +322,7 @@ export const LegalModals: React.FC<LegalModalsProps> = ({
             <p>
               {lang === 'ar'
                 ? 'يستخدم الموقع ملفات تعريف الارتباط (Cookies) لتخزين تفضيلات الزوار مثل اللغة المفضلة وسجل التنزيلات في الذاكرة المحلية (LocalStorage). بالإضافة إلى ذلك، يعد Google أحد البائعين التابعين لجهات خارجية على موقعنا، ويستخدم ملفات تعريف الارتباط المعروفة باسم ملفات DART لعرض الإعلانات لزوار موقعنا استناداً إلى زيارتهم لهذا الموقع ومواقع أخرى على الإنترنت.'
-                : 'Like most modern web services, DeskSpace4K utilizes cookies and browser LocalStorage to store visitor preferences (such as selected language and download history). Furthermore, Google is a third-party vendor on our site. Google uses cookies—including DoubleClick DART cookies—to serve advertisements to visitors based upon their visit to deskspace4k.com and other websites across the Internet.'}
+                : `Like most modern web services, DeskSpace4K utilizes cookies and browser LocalStorage to store visitor preferences (such as selected language and download history). Furthermore, Google is a third-party vendor on our site. Google uses cookies—including DoubleClick DART cookies—to serve advertisements to visitors based upon their visit to ${siteDomain} and other websites across the Internet.`}
             </p>
             <p className="bg-[#121319] p-3 rounded-xl border border-[#222432] text-xs">
               <span className="font-semibold text-white">
@@ -626,7 +628,7 @@ export const LegalModals: React.FC<LegalModalsProps> = ({
         {/* Modal Footer Controls */}
         <div className="mt-5 pt-3 border-t border-[#222432] flex items-center justify-between text-xs text-neutral-400">
           <span className="text-[11px] font-mono text-neutral-400">
-            DeskSpace4K Legal &amp; Policy Registry · 2026
+            {t.legalRegistryBadge}
           </span>
           <button
             onClick={onClose}

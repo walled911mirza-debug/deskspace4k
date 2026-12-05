@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Heart,
   Globe,
@@ -34,7 +35,7 @@ interface HeaderProps {
   onOpenAuthModal: () => void;
   onOpenProfileModal: () => void;
   onOpenFavorites: () => void;
-  onOpenLegalModal: (type: LegalModalType) => void;
+  onOpenLegalModal?: (type: LegalModalType) => void;
 }
 
 const CATEGORIES: Category[] = [
@@ -99,14 +100,14 @@ export const Header: React.FC<HeaderProps> = ({
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 min-h-[56px] sm:min-h-[64px] flex items-center justify-between gap-2 sm:gap-4 flex-wrap sm:flex-nowrap py-1 sm:py-0">
         {/* Left: Brand Logo */}
         <div className="flex items-center shrink-0 min-w-0">
-          <button
-            type="button"
+          <Link
+            to="/"
             onClick={() => handleCategoryClick('All')}
             className="flex items-center text-left hover:opacity-90 transition-opacity cursor-pointer touch-manipulation"
             aria-label="DeskSpace4K Home"
           >
             <DeskSpaceLogo size={28} showText={true} />
-          </button>
+          </Link>
         </div>
 
         {/* Center: Search Bar (Desktop / Tablet viewports >= md) */}
@@ -323,8 +324,8 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
 
             {/* Mobile Live Wallpapers Dedicated 9:16 Tab */}
-            <button
-              type="button"
+            <Link
+              to="/mobile-live"
               onClick={() => handleCategoryClick('MobileLive')}
               className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
                 currentCategory === 'MobileLive'
@@ -335,7 +336,7 @@ export const Header: React.FC<HeaderProps> = ({
               <Smartphone className="w-3.5 h-3.5 text-fuchsia-400" />
               <span>{t.navMobileLive}</span>
               <span className="w-1.5 h-1.5 rounded-full bg-fuchsia-400 animate-ping" />
-            </button>
+            </Link>
 
             {/* Curated Categories */}
             {CATEGORIES.map((cat) => (
@@ -354,8 +355,8 @@ export const Header: React.FC<HeaderProps> = ({
             ))}
 
             {/* Journal / Blog */}
-            <button
-              type="button"
+            <Link
+              to="/journal"
               onClick={() => handleCategoryClick('Blog')}
               className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
                 currentCategory === 'Blog'
@@ -365,7 +366,7 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <BookOpen className="w-3.5 h-3.5" />
               <span>{t.navBlog}</span>
-            </button>
+            </Link>
           </nav>
 
           {/* Right: Legal & Policy Dropdown */}
@@ -388,56 +389,41 @@ export const Header: React.FC<HeaderProps> = ({
               <div
                 className="absolute top-full mt-2 right-0 w-52 rounded-2xl bg-[#12141F]/98 backdrop-blur-2xl border border-[#272B3E] shadow-2xl p-1.5 z-50 flex flex-col gap-1 text-xs animate-fade-in"
               >
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenLegalModal('privacy');
-                    setPoliciesOpen(false);
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-xl text-neutral-300 hover:text-white hover:bg-[#1C1F2D] transition-colors cursor-pointer"
+                <Link
+                  to="/privacy-policy"
+                  onClick={() => setPoliciesOpen(false)}
+                  className="w-full text-start px-3 py-2 rounded-xl text-neutral-300 hover:text-white hover:bg-[#1C1F2D] transition-colors cursor-pointer"
                 >
                   {t.privacyPolicy}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenLegalModal('terms');
-                    setPoliciesOpen(false);
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-xl text-neutral-300 hover:text-white hover:bg-[#1C1F2D] transition-colors cursor-pointer"
+                </Link>
+                <Link
+                  to="/terms"
+                  onClick={() => setPoliciesOpen(false)}
+                  className="w-full text-start px-3 py-2 rounded-xl text-neutral-300 hover:text-white hover:bg-[#1C1F2D] transition-colors cursor-pointer"
                 >
                   {t.termsOfService}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenLegalModal('about');
-                    setPoliciesOpen(false);
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-xl text-neutral-300 hover:text-white hover:bg-[#1C1F2D] transition-colors cursor-pointer"
+                </Link>
+                <Link
+                  to="/about"
+                  onClick={() => setPoliciesOpen(false)}
+                  className="w-full text-start px-3 py-2 rounded-xl text-neutral-300 hover:text-white hover:bg-[#1C1F2D] transition-colors cursor-pointer"
                 >
                   {t.aboutUs}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenLegalModal('contact');
-                    setPoliciesOpen(false);
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-xl text-neutral-300 hover:text-white hover:bg-[#1C1F2D] transition-colors cursor-pointer"
+                </Link>
+                <Link
+                  to="/contact"
+                  onClick={() => setPoliciesOpen(false)}
+                  className="w-full text-start px-3 py-2 rounded-xl text-neutral-300 hover:text-white hover:bg-[#1C1F2D] transition-colors cursor-pointer"
                 >
                   {t.contactUs}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenLegalModal('dmca');
-                    setPoliciesOpen(false);
-                  }}
-                  className="w-full text-left px-3 py-2 rounded-xl text-amber-400 hover:text-amber-300 hover:bg-[#1C1F2D] transition-colors cursor-pointer"
+                </Link>
+                <Link
+                  to="/dmca"
+                  onClick={() => setPoliciesOpen(false)}
+                  className="w-full text-start px-3 py-2 rounded-xl text-amber-400 hover:text-amber-300 hover:bg-[#1C1F2D] transition-colors cursor-pointer"
                 >
                   {t.dmcaPolicy}
-                </button>
+                </Link>
               </div>
             )}
           </div>
@@ -572,10 +558,10 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
               </button>
 
-              <button
-                type="button"
+              <Link
+                to="/mobile-live"
                 onClick={() => handleCategoryClick('MobileLive')}
-                className={`p-3 rounded-xl border text-xs font-bold flex items-center gap-2.5 transition-all text-left min-h-[48px] touch-manipulation active:scale-[0.98] ${
+                className={`p-3 rounded-xl border text-xs font-bold flex items-center gap-2.5 transition-all text-start min-h-[48px] touch-manipulation active:scale-[0.98] ${
                   currentCategory === 'MobileLive'
                     ? 'bg-gradient-to-r from-purple-600 to-fuchsia-600 text-white border-fuchsia-400 shadow-md'
                     : 'bg-[#151222] text-fuchsia-200 border-fuchsia-500/30 hover:bg-[#1E1830]'
@@ -591,12 +577,12 @@ export const Header: React.FC<HeaderProps> = ({
                     {lang === 'ar' ? 'خلفيات حية رأسية 9:16' : 'Vertical 9:16 Motion Hub'}
                   </span>
                 </div>
-              </button>
+              </Link>
 
               <button
                 type="button"
                 onClick={() => handleCategoryClick('Live')}
-                className={`p-3 rounded-xl border text-xs font-bold flex items-center gap-2.5 transition-all text-left min-h-[48px] touch-manipulation active:scale-[0.98] ${
+                className={`p-3 rounded-xl border text-xs font-bold flex items-center gap-2.5 transition-all text-start min-h-[48px] touch-manipulation active:scale-[0.98] ${
                   currentCategory === 'Live'
                     ? 'bg-gradient-to-r from-rose-600 to-purple-600 text-white border-rose-400 shadow-md'
                     : 'bg-[#1C1420] text-rose-200 border-rose-500/30 hover:bg-[#251A2C]'
@@ -611,10 +597,10 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
               </button>
 
-              <button
-                type="button"
+              <Link
+                to="/journal"
                 onClick={() => handleCategoryClick('Blog')}
-                className={`p-3 rounded-xl border text-xs font-bold flex items-center gap-2.5 transition-all text-left min-h-[48px] touch-manipulation active:scale-[0.98] ${
+                className={`p-3 rounded-xl border text-xs font-bold flex items-center gap-2.5 transition-all text-start min-h-[48px] touch-manipulation active:scale-[0.98] ${
                   currentCategory === 'Blog'
                     ? 'bg-cyan-500 text-black border-cyan-400 shadow-md'
                     : 'bg-[#131520] text-cyan-300 border-cyan-500/30 hover:bg-[#1A1C2C]'
@@ -627,7 +613,7 @@ export const Header: React.FC<HeaderProps> = ({
                     {lang === 'ar' ? 'مقالات وأدلة الشاشات' : 'Optics & Battlestations'}
                   </span>
                 </div>
-              </button>
+              </Link>
             </div>
           </div>
 
@@ -660,56 +646,41 @@ export const Header: React.FC<HeaderProps> = ({
               {t.navLegalMenu}
             </div>
             <div className="flex flex-wrap gap-1.5 sm:gap-2 text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenLegalModal('privacy');
-                  setMobileMenuOpen(false);
-                }}
-                className="px-3 py-2 rounded-xl bg-[#141620] border border-[#242738] text-neutral-300 hover:text-white min-h-[38px] touch-manipulation active:scale-[0.98]"
+              <Link
+                to="/privacy-policy"
+                onClick={() => setMobileMenuOpen(false)}
+                className="px-3 py-2 rounded-xl bg-[#141620] border border-[#242738] text-neutral-300 hover:text-white min-h-[38px] inline-flex items-center touch-manipulation active:scale-[0.98]"
               >
                 {t.privacyPolicy}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenLegalModal('terms');
-                  setMobileMenuOpen(false);
-                }}
-                className="px-3 py-2 rounded-xl bg-[#141620] border border-[#242738] text-neutral-300 hover:text-white min-h-[38px] touch-manipulation active:scale-[0.98]"
+              </Link>
+              <Link
+                to="/terms"
+                onClick={() => setMobileMenuOpen(false)}
+                className="px-3 py-2 rounded-xl bg-[#141620] border border-[#242738] text-neutral-300 hover:text-white min-h-[38px] inline-flex items-center touch-manipulation active:scale-[0.98]"
               >
                 {t.termsOfService}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenLegalModal('about');
-                  setMobileMenuOpen(false);
-                }}
-                className="px-3 py-2 rounded-xl bg-[#141620] border border-[#242738] text-neutral-300 hover:text-white min-h-[38px] touch-manipulation active:scale-[0.98]"
+              </Link>
+              <Link
+                to="/about"
+                onClick={() => setMobileMenuOpen(false)}
+                className="px-3 py-2 rounded-xl bg-[#141620] border border-[#242738] text-neutral-300 hover:text-white min-h-[38px] inline-flex items-center touch-manipulation active:scale-[0.98]"
               >
                 {t.aboutUs}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenLegalModal('contact');
-                  setMobileMenuOpen(false);
-                }}
-                className="px-3 py-2 rounded-xl bg-[#141620] border border-[#242738] text-neutral-300 hover:text-white min-h-[38px] touch-manipulation active:scale-[0.98]"
+              </Link>
+              <Link
+                to="/contact"
+                onClick={() => setMobileMenuOpen(false)}
+                className="px-3 py-2 rounded-xl bg-[#141620] border border-[#242738] text-neutral-300 hover:text-white min-h-[38px] inline-flex items-center touch-manipulation active:scale-[0.98]"
               >
                 {t.contactUs}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenLegalModal('dmca');
-                  setMobileMenuOpen(false);
-                }}
-                className="px-3 py-2 rounded-xl bg-[#181520] border border-amber-500/30 text-amber-400 hover:text-amber-300 min-h-[38px] touch-manipulation active:scale-[0.98]"
+              </Link>
+              <Link
+                to="/dmca"
+                onClick={() => setMobileMenuOpen(false)}
+                className="px-3 py-2 rounded-xl bg-[#181520] border border-amber-500/30 text-amber-400 hover:text-amber-300 min-h-[38px] inline-flex items-center touch-manipulation active:scale-[0.98]"
               >
                 {t.dmcaPolicy}
-              </button>
+              </Link>
             </div>
           </div>
 

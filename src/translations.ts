@@ -53,6 +53,9 @@ const baseTranslations = {
     blogPostCommentBtn: 'Publish Comment',
     blogRelatedWallpaper: 'Featured in this article',
     blogGetWallpaper: 'Download 4K Wallpaper',
+    blogTocTitle: 'Table of Contents',
+    blogBackToJournal: '← Back to All Articles',
+    blogFeaturedLabel: 'Featured',
 
     // Categories
     categories: {
@@ -267,6 +270,9 @@ const baseTranslations = {
     contactFormSuccess: 'Message Dispatched Successfully!',
     contactFormSuccessDesc: 'Thank you for contacting DeskSpace4K. Our editorial and technical team will review your inquiry within 24 business hours.',
     contactDirectEmail: 'Direct Editorial Contact:',
+    legalRegistryBadge: 'DeskSpace4K Legal & Compliance Registry · 2026',
+    licenseFreeBadge: '100% Free Personal License',
+    uhdGuaranteedBadge: 'Ultra HD Guaranteed',
 
     adminPortalBtn: 'Admin Portal',
     // Ad Space
@@ -343,6 +349,9 @@ const baseTranslations = {
     blogPostCommentBtn: 'نشر التعليق',
     blogRelatedWallpaper: 'الخلفية المميزة في هذا المقال',
     blogGetWallpaper: 'تحميل خلفية الشاشة بدقة 4K',
+    blogTocTitle: 'محتويات المقال',
+    blogBackToJournal: '→ العودة إلى جميع المقالات',
+    blogFeaturedLabel: 'مقال مميز',
 
     // Categories
     categories: {
@@ -557,6 +566,9 @@ const baseTranslations = {
     contactFormSuccess: 'تم إرسال رسالتك بنجاح!',
     contactFormSuccessDesc: 'شكراً لتواصلك معنا. سيقوم فريق تحرير ديسك سبيس 4K بمراجعة رسالتك والرد عليك خلال 24 ساعة عمل.',
     contactDirectEmail: 'البريد الإلكتروني المباشر للتحرير والدعم:',
+    legalRegistryBadge: 'سجل السياسات والامتثال لديسك سبيس 4K · 2026',
+    licenseFreeBadge: 'ترخيص شخصي مجاني 100%',
+    uhdGuaranteedBadge: 'دقة Ultra HD مضمونة',
 
     adminPortalBtn: 'لوحة التحكم',
     // Ad Space
