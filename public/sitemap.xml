@@ -66,131 +66,26 @@
     <priority>0.8</priority>
   </url>
 
-  <!-- Dedicated Legal, Policy, About, Contact & DMCA Pages -->
-  <url>
-    <loc>https://deskspace4k.com/privacy-policy</loc>
-    <lastmod>2026-11-12</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://deskspace4k.com/terms</loc>
-    <lastmod>2026-11-12</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://deskspace4k.com/about</loc>
-    <lastmod>2026-11-12</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://deskspace4k.com/contact</loc>
-    <lastmod>2026-11-12</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://deskspace4k.com/dmca</loc>
-    <lastmod>2026-11-12</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.7</priority>
-  </url>
-
-  <!-- DeskSpace Editorial Journal & Display Guides -->
-  <url>
-    <loc>https://deskspace4k.com/journal</loc>
-    <lastmod>2026-10-17</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.9</priority>
-    <image:image>
-      <image:loc>https://deskspace4k.com/wallpapers/wallpaper_space_nebula_1792241809155.jpg</image:loc>
-      <image:title>How to Choose the Best 4K Wallpapers for OLED &amp; IPS Displays to Minimize Eye Strain</image:title>
-      <image:caption>In-depth guide on display physics, contrast ratios, and chromatic calibration.</image:caption>
-    </image:image>
-    <image:image>
-      <image:loc>https://deskspace4k.com/wallpapers/wallpaper_nature_mountains_1792241809437.jpg</image:loc>
-      <image:title>Optimal Monitor Settings &amp; Dynamic Wallpapers to Boost Workplace Focus and Productivity</image:title>
-      <image:caption>Display scaling ratios, color temperature targets, and tranquil dynamic visual anchors.</image:caption>
-    </image:image>
-    <image:image>
-      <image:loc>https://deskspace4k.com/wallpapers/wallpaper_gaming_cyberpunk_1792241811144.jpg</image:loc>
-      <image:title>Static vs. Animated Live Wallpapers: Benchmarking System Performance, GPU Load, and Battery Consumption</image:title>
-      <image:caption>Hardware video decoding, VRAM consumption, and frame pacing benchmarks.</image:caption>
-    </image:image>
-    <image:image>
-      <image:loc>https://deskspace4k.com/wallpapers/wallpaper_supercar_neon_1792241811336.jpg</image:loc>
-      <image:title>HDR10 &amp; Wide-Gamut OLED Calibration: Preventing Burn-In While Maximizing 4K Wallpaper Clarity</image:title>
-      <image:caption>Engineering guide to Windows Auto Color Management, SDR/HDR luminance, and OLED panel care.</image:caption>
-    </image:image>
-    <image:image>
-      <image:loc>https://deskspace4k.com/wallpapers/wallpaper_anime_scenery_1792241811689.jpg</image:loc>
-      <image:title>16:9 vs. 21:9 Ultrawide vs. 9:16 Mobile: Mastering Aspect Ratios &amp; Pixel Scaling for Every Screen</image:title>
-      <image:caption>Matching native aspect ratios across 16:9 desktops, 21:9 ultrawides, and 9:16 mobile lock screens.</image:caption>
-    </image:image>
-  </url>
+  <!-- DeskSpace Journal & Display Guides -->
   <url>
     <loc>https://deskspace4k.com/blog</loc>
     <lastmod>2026-10-17</lastmod>
     <changefreq>weekly</changefreq>
-    <priority>0.8</priority>
-  </url>
-
-  <!-- Individual Journal Article Pages -->
-  <url>
-    <loc>https://deskspace4k.com/journal/choose-best-4k-wallpaper-oled-ips-minimize-eye-strain</loc>
-    <lastmod>2026-10-17</lastmod>
-    <changefreq>monthly</changefreq>
     <priority>0.85</priority>
     <image:image>
       <image:loc>https://deskspace4k.com/wallpapers/wallpaper_space_nebula_1792241809155.jpg</image:loc>
       <image:title>How to Choose the Best 4K Wallpapers for OLED &amp; IPS Displays to Minimize Eye Strain</image:title>
       <image:caption>In-depth guide on display physics, contrast ratios, and chromatic calibration.</image:caption>
     </image:image>
-  </url>
-  <url>
-    <loc>https://deskspace4k.com/journal/optimal-monitor-settings-dynamic-wallpapers-workplace-focus</loc>
-    <lastmod>2026-10-16</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.85</priority>
     <image:image>
       <image:loc>https://deskspace4k.com/wallpapers/wallpaper_nature_mountains_1792241809437.jpg</image:loc>
-      <image:title>Optimal Monitor Settings &amp; Dynamic Wallpapers to Boost Workplace Focus and Productivity</image:title>
+      <image:title>Optimal Monitor Settings &amp; Dynamic Wallpapers to Boost Workplace Focus</image:title>
       <image:caption>Display scaling ratios, color temperature targets, and tranquil dynamic visual anchors.</image:caption>
     </image:image>
-  </url>
-  <url>
-    <loc>https://deskspace4k.com/journal/static-vs-animated-live-wallpapers-system-performance-benchmarks</loc>
-    <lastmod>2026-10-15</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.85</priority>
     <image:image>
       <image:loc>https://deskspace4k.com/wallpapers/wallpaper_gaming_cyberpunk_1792241811144.jpg</image:loc>
-      <image:title>Static vs. Animated Live Wallpapers: Benchmarking System Performance, GPU Load, and Battery Consumption</image:title>
+      <image:title>Static vs. Animated Live Wallpapers: System Performance Benchmarks</image:title>
       <image:caption>Hardware video decoding, VRAM consumption, and frame pacing benchmarks.</image:caption>
-    </image:image>
-  </url>
-  <url>
-    <loc>https://deskspace4k.com/journal/hdr10-oled-calibration-burn-in-prevention-4k-wallpapers</loc>
-    <lastmod>2026-10-14</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.85</priority>
-    <image:image>
-      <image:loc>https://deskspace4k.com/wallpapers/wallpaper_supercar_neon_1792241811336.jpg</image:loc>
-      <image:title>HDR10 &amp; Wide-Gamut OLED Calibration: Preventing Burn-In While Maximizing 4K Wallpaper Clarity</image:title>
-      <image:caption>Engineering guide to Windows Auto Color Management, SDR/HDR luminance, and OLED panel care.</image:caption>
-    </image:image>
-  </url>
-  <url>
-    <loc>https://deskspace4k.com/journal/mastering-aspect-ratios-16-9-vs-21-9-ultrawide-vs-9-16-mobile</loc>
-    <lastmod>2026-10-13</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.85</priority>
-    <image:image>
-      <image:loc>https://deskspace4k.com/wallpapers/wallpaper_anime_scenery_1792241811689.jpg</image:loc>
-      <image:title>16:9 vs. 21:9 Ultrawide vs. 9:16 Mobile: Mastering Aspect Ratios &amp; Pixel Scaling for Every Screen</image:title>
-      <image:caption>Matching native aspect ratios across 16:9 desktops, 21:9 ultrawides, and 9:16 mobile lock screens.</image:caption>
     </image:image>
   </url>
 

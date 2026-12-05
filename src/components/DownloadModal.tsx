@@ -126,7 +126,6 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
   const [isLiveMotionOn, setIsLiveMotionOn] = useState<boolean>(true);
   const [previewImgUrl, setPreviewImgUrl] = useState<string>(wallpaper?.url || '');
   const [videoError, setVideoError] = useState(false);
-  const [isVideoPlaying, setIsVideoPlaying] = useState(false);
 
   React.useEffect(() => {
     if (wallpaper) {
@@ -165,7 +164,6 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
         : (previewImgCandidate || wallpaper.url || getCategoryFallback(wallpaper.category));
       setPreviewImgUrl(safeImg);
       setVideoError(false);
-      setIsVideoPlaying(false);
     }
   }, [
     wallpaper?.id,
@@ -421,38 +419,31 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
                   {/* Phone Notch/Island */}
                   <div className="w-16 h-3.5 bg-black rounded-full mb-1 z-20 shrink-0" />
                   <div className="relative w-full h-full rounded-[26px] overflow-hidden bg-black">
-                    <img
-                      src={previewImgUrl || wallpaper.posterUrl || wallpaper.thumbnailUrl || getCategoryFallback(wallpaper.category)}
-                      alt={currentTitle}
-                      referrerPolicy="no-referrer"
-                      onError={() => {
-                        markUrlAsFailed(previewImgUrl);
-                        if (previewImgUrl !== getCategoryFallback(wallpaper.category)) {
-                          setPreviewImgUrl(getCategoryFallback(wallpaper.category));
-                        } else {
-                          setPreviewImgUrl(getSvgCardPlaceholder(currentTitle, wallpaper.category));
-                        }
-                      }}
-                      className="w-full h-full object-cover"
-                    />
-                    {wallpaper.isLive && !videoError && (wallpaper.previewUrl && isVideoUrl(wallpaper.previewUrl) || wallpaper.videoUrl || isVideoUrl(wallpaper.fullUrl) || isVideoUrl(wallpaper.url)) && (
+                    {wallpaper.isLive && !videoError && (wallpaper.previewUrl && isVideoUrl(wallpaper.previewUrl) || wallpaper.videoUrl || isVideoUrl(wallpaper.fullUrl) || isVideoUrl(wallpaper.url)) ? (
                       <video
                         src={(wallpaper.previewUrl && isVideoUrl(wallpaper.previewUrl) ? wallpaper.previewUrl : '') || wallpaper.videoUrl || wallpaper.fullUrl || wallpaper.url}
-                        poster={previewImgUrl || wallpaper.posterUrl || undefined}
+                        poster={wallpaper.posterUrl || undefined}
                         autoPlay
                         loop
                         muted
                         playsInline
-                        preload="metadata"
-                        onPlaying={() => setIsVideoPlaying(true)}
-                        onLoadedData={() => setIsVideoPlaying(true)}
+                        onError={() => setVideoError(true)}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <img
+                        src={previewImgUrl || wallpaper.previewUrl || wallpaper.posterUrl || wallpaper.thumbnailUrl || getCategoryFallback(wallpaper.category)}
+                        alt={currentTitle}
+                        referrerPolicy="no-referrer"
                         onError={() => {
-                          setVideoError(true);
-                          setIsVideoPlaying(false);
+                          markUrlAsFailed(previewImgUrl);
+                          if (previewImgUrl !== getCategoryFallback(wallpaper.category)) {
+                            setPreviewImgUrl(getCategoryFallback(wallpaper.category));
+                          } else {
+                            setPreviewImgUrl(getSvgCardPlaceholder(currentTitle, wallpaper.category));
+                          }
                         }}
-                        className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${
-                          isVideoPlaying ? 'opacity-100' : 'opacity-0'
-                        }`}
+                        className="w-full h-full object-cover"
                       />
                     )}
                   </div>
@@ -465,39 +456,34 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
                   }`}
                   onClick={() => setPreviewZoom(!previewZoom)}
                 >
-                  <img
-                    src={previewImgUrl || wallpaper.posterUrl || wallpaper.thumbnailUrl || getCategoryFallback(wallpaper.category)}
-                    alt={currentTitle}
-                    referrerPolicy="no-referrer"
-                    onError={() => {
-                      markUrlAsFailed(previewImgUrl);
-                      if (previewImgUrl !== getCategoryFallback(wallpaper.category)) {
-                        setPreviewImgUrl(getCategoryFallback(wallpaper.category));
-                      } else {
-                        setPreviewImgUrl(getSvgCardPlaceholder(currentTitle, wallpaper.category));
-                      }
-                    }}
-                    className="w-full h-auto aspect-video object-cover"
-                  />
-                  {wallpaper.isLive && !videoError && (wallpaper.previewUrl && isVideoUrl(wallpaper.previewUrl) || wallpaper.videoUrl || isVideoUrl(wallpaper.fullUrl) || isVideoUrl(wallpaper.url)) && (
+                  {wallpaper.isLive && !videoError && (wallpaper.previewUrl && isVideoUrl(wallpaper.previewUrl) || wallpaper.videoUrl || isVideoUrl(wallpaper.fullUrl) || isVideoUrl(wallpaper.url)) ? (
                     <video
                       src={(wallpaper.previewUrl && isVideoUrl(wallpaper.previewUrl) ? wallpaper.previewUrl : '') || wallpaper.videoUrl || wallpaper.fullUrl || wallpaper.url}
-                      poster={previewImgUrl || wallpaper.posterUrl || undefined}
+                      poster={wallpaper.posterUrl || undefined}
                       autoPlay
                       loop
                       muted
                       playsInline
-                      preload="metadata"
-                      onPlaying={() => setIsVideoPlaying(true)}
-                      onLoadedData={() => setIsVideoPlaying(true)}
                       onError={() => {
                         markUrlAsFailed(wallpaper.previewUrl || wallpaper.videoUrl || wallpaper.url);
                         setVideoError(true);
-                        setIsVideoPlaying(false);
                       }}
-                      className={`absolute inset-0 w-full h-full aspect-video object-cover transition-opacity duration-300 ${
-                        isVideoPlaying ? 'opacity-100' : 'opacity-0'
-                      }`}
+                      className="w-full h-auto aspect-video object-cover"
+                    />
+                  ) : (
+                    <img
+                      src={previewImgUrl || wallpaper.previewUrl || wallpaper.posterUrl || wallpaper.thumbnailUrl || getCategoryFallback(wallpaper.category)}
+                      alt={currentTitle}
+                      referrerPolicy="no-referrer"
+                      onError={() => {
+                        markUrlAsFailed(previewImgUrl);
+                        if (previewImgUrl !== getCategoryFallback(wallpaper.category)) {
+                          setPreviewImgUrl(getCategoryFallback(wallpaper.category));
+                        } else {
+                          setPreviewImgUrl(getSvgCardPlaceholder(currentTitle, wallpaper.category));
+                        }
+                      }}
+                      className="w-full h-auto aspect-video object-cover"
                     />
                   )}
                 </div>

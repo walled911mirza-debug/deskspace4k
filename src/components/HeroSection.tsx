@@ -1,5 +1,4 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Link } from 'react-router-dom';
 import {
   Search,
   Sparkles,
@@ -86,25 +85,26 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             <span className="text-neutral-400">3840×2160</span>
           </div>
 
-          <Link
-            to="/journal"
-            onClick={() => onOpenBlog?.()}
-            className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 rounded-full bg-[#1A1C26] hover:bg-[#222534] border border-cyan-500/30 hover:border-cyan-500/60 text-[11px] sm:text-xs text-neutral-300 hover:text-white transition-all cursor-pointer shadow-sm group touch-manipulation active:scale-95"
-          >
-            <BookOpen className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-            <span className="font-semibold text-cyan-300">
-              {lang === 'ar' ? 'المدونة' : 'Journal'}
-            </span>
-            <span className="text-neutral-500 hidden sm:inline">·</span>
-            <span className="text-neutral-400 group-hover:text-white hidden sm:inline truncate max-w-[200px]">
-              {lang === 'ar' ? 'علم شاشات 4K و OLED' : 'OLED & 4K Display Optics'}
-            </span>
-            {lang === 'ar' ? (
-              <ArrowLeft className="w-3 h-3 text-cyan-400 group-hover:-translate-x-0.5 transition-transform shrink-0" />
-            ) : (
-              <ArrowRight className="w-3 h-3 text-cyan-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
-            )}
-          </Link>
+          {onOpenBlog && (
+            <button
+              onClick={onOpenBlog}
+              className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 rounded-full bg-[#1A1C26] hover:bg-[#222534] border border-cyan-500/30 hover:border-cyan-500/60 text-[11px] sm:text-xs text-neutral-300 hover:text-white transition-all cursor-pointer shadow-sm group touch-manipulation active:scale-95"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+              <span className="font-semibold text-cyan-300">
+                {lang === 'ar' ? 'المدونة' : 'Journal'}
+              </span>
+              <span className="text-neutral-500 hidden sm:inline">·</span>
+              <span className="text-neutral-400 group-hover:text-white hidden sm:inline truncate max-w-[200px]">
+                {lang === 'ar' ? 'علم شاشات 4K و OLED' : 'OLED & 4K Display Optics'}
+              </span>
+              {lang === 'ar' ? (
+                <ArrowLeft className="w-3 h-3 text-cyan-400 group-hover:-translate-x-0.5 transition-transform shrink-0" />
+              ) : (
+                <ArrowRight className="w-3 h-3 text-cyan-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
+              )}
+            </button>
+          )}
         </div>
 
         {/* Hero Title */}
@@ -139,7 +139,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 onClick={() => onSearchChange('')}
                 className="absolute right-3 px-2 py-1 text-xs rounded-md bg-[#232738] text-neutral-400 hover:text-white transition-colors cursor-pointer min-h-[32px] flex items-center justify-center touch-manipulation"
               >
-                {lang === 'ar' ? 'مسح' : 'Clear'}
+                Clear
               </button>
             )}
           </div>
@@ -261,7 +261,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
           </div>
           <div className="flex items-center justify-center gap-1.5 p-1.5 rounded-lg bg-[#14151D]/60 sm:bg-transparent">
             <ShieldCheck className="w-3.5 sm:w-4 h-3.5 sm:h-4 text-purple-400 shrink-0" />
-            <span className="truncate">{lang === 'ar' ? 'بدون علامات مائية' : 'No Watermarks'}</span>
+            <span className="truncate">No Watermarks</span>
           </div>
         </div>
       </div>

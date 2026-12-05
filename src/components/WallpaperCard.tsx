@@ -30,7 +30,6 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
   onOpenDetails,
 }) => {
   const cardRef = useRef<HTMLElement>(null);
-  const imgRef = useRef<HTMLImageElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const playPromiseRef = useRef<Promise<void> | null>(null);
   const hoverDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -177,12 +176,6 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
     gridVideoCandidate,
     currentTitle,
   ]);
-
-  useEffect(() => {
-    if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
-      setImageLoaded(true);
-    }
-  }, [currentImgSrc]);
 
   // Component lifecycle: ensure cleanup of timers and media decoding buffers on unmount
   useEffect(() => {
@@ -415,9 +408,8 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
             </div>
           </div>
         ) : (
-          /* High-Resolution Static 4K Poster (always crisp immediately; never hidden behind blur/opacity-0) */
+          /* High-Resolution Static 4K Poster */
           <img
-            ref={imgRef}
             src={currentImgSrc || getCategoryFallback(wallpaper.category)}
             alt={`${currentTitle} - 4K Ultra HD Desktop Wallpaper (${wallpaper.resolution || '3840×2160'}) - ${wallpaper.category}`}
             loading="lazy"
@@ -428,7 +420,9 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
             onLoad={() => setImageLoaded(true)}
             onError={handleImageError}
             style={{ transform: 'translateZ(0)', willChange: 'transform' }}
-            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 transform-gpu will-change-transform [transform:translateZ(0)] opacity-100"
+            className={`w-full h-full object-cover transition-all duration-500 group-hover:scale-105 transform-gpu will-change-transform [transform:translateZ(0)] ${
+              imageLoaded ? 'opacity-100' : 'opacity-0'
+            }`}
           />
         )}
 
@@ -437,11 +431,11 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
           <video
             ref={videoRef}
             src={resolvedVideoSource}
-            poster={currentImgSrc || staticPosterCandidate || undefined}
+            poster={staticPosterCandidate || undefined}
             loop
             muted
             playsInline
-            preload="metadata"
+            preload={shouldAutoPlayPreviewVideo ? 'metadata' : 'auto'}
             autoPlay
             onLoadedData={() => setImageLoaded(true)}
             onPlaying={() => setIsVideoPlaying(true)}
