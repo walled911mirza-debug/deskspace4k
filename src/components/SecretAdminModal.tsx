@@ -77,6 +77,7 @@ import {
   cleanupCanvas,
 } from '../admin/utils/memoryHygiene';
 import { AdminDevCopilotWidget } from '../admin/components/AdminDevCopilotWidget';
+import { LiveVideoPlayer } from './LiveVideoPlayer';
 import { getSupabaseStatus, logSupabaseDiagnostics } from '../lib/supabase';
 import {
   generateWallpaperId,
@@ -3522,13 +3523,18 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
                           {manualVideoPreview ? (
                             <div className="space-y-2.5">
                               <div className="relative rounded-2xl overflow-hidden bg-black/60 border border-fuchsia-500/40 aspect-[9/16] max-h-[380px] w-full mx-auto flex items-center justify-center group shadow-xl">
-                                <video
+                                <LiveVideoPlayer
+                                  key={manualVideoPreview}
                                   ref={manualVideoPlayerRef}
                                   src={manualVideoPreview}
-                                  autoPlay
-                                  loop
+                                  lang={lang}
                                   muted={isVideoMuted}
-                                  playsInline
+                                  loop
+                                  compactIndicator
+                                  indicatorPosition="bottom-left"
+                                  onPlaying={() => setIsVideoPlaying(true)}
+                                  onPause={() => setIsVideoPlaying(false)}
+                                  containerClassName="relative w-full h-full"
                                   className="w-full h-full object-cover"
                                 />
                                 {/* Controls Overlay */}
@@ -3825,13 +3831,18 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
                           {manualVideoPreview ? (
                             <div className="space-y-2.5">
                               <div className="relative rounded-xl overflow-hidden bg-black/60 border border-rose-500/40 aspect-video flex items-center justify-center group">
-                                <video
+                                <LiveVideoPlayer
+                                  key={manualVideoPreview}
                                   ref={manualVideoPlayerRef}
                                   src={manualVideoPreview}
-                                  autoPlay
-                                  loop
+                                  lang={lang}
                                   muted={isVideoMuted}
-                                  playsInline
+                                  loop
+                                  compactIndicator
+                                  indicatorPosition="bottom-left"
+                                  onPlaying={() => setIsVideoPlaying(true)}
+                                  onPause={() => setIsVideoPlaying(false)}
+                                  containerClassName="relative w-full h-full"
                                   className="w-full h-full object-cover"
                                 />
                                 {/* Controls Overlay */}
@@ -4526,22 +4537,17 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
 
                               if (!adminPosterSrc && adminVideoSrc) {
                                 return (
-                                  <video
+                                  <LiveVideoPlayer
+                                    key={`${wp.id}-${adminVideoSrc}`}
                                     src={adminVideoSrc}
-                                    preload="metadata"
+                                    wallpaperId={wp.id}
+                                    lang={lang}
                                     muted
-                                    playsInline
-                                    onLoadedMetadata={(e) => {
-                                      const vid = e.currentTarget;
-                                      try {
-                                        vid.pause();
-                                        if (!vid.duration || vid.duration > 0.12) {
-                                          vid.currentTime = 0.08;
-                                        }
-                                      } catch {
-                                        // ignore
-                                      }
-                                    }}
+                                    loop
+                                    compactIndicator
+                                    indicatorPosition="bottom-left"
+                                    fallbackImageSrc={getCategoryFallback(wp.category)}
+                                    containerClassName="relative w-full h-full"
                                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                                   />
                                 );
@@ -5171,7 +5177,19 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
                                           className="w-full h-full object-cover"
                                         />
                                       ) : q.previewUrl && q.previewUrl.trim() !== '' ? (
-                                        <video src={q.previewUrl} className="w-full h-full object-cover" muted />
+                                        <LiveVideoPlayer
+                                          key={`${q.id}-${q.previewUrl}`}
+                                          src={q.previewUrl}
+                                          wallpaperId={q.id}
+                                          poster={q.posterUrl || undefined}
+                                          lang={lang}
+                                          muted
+                                          loop
+                                          compactIndicator
+                                          indicatorPosition="bottom-left"
+                                          containerClassName="relative w-full h-full"
+                                          className="w-full h-full object-cover"
+                                        />
                                       ) : (
                                         <div className="w-full h-full flex items-center justify-center bg-black/60 text-xs text-neutral-500 font-mono">
                                           Video

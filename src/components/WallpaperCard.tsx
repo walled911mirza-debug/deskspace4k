@@ -7,10 +7,12 @@ import {
   getCategoryFallback,
   markUrlAsFailed,
   isVideoUrl,
+  preconnectMediaOrigin,
 } from '../utils/mediaUtils';
 import { safeResolveMediaUrl, getDarkNeonPlaceholder } from '../utils/safeBlobLoader';
 import { cleanWallpaperTitle, extractResolutionFromTitle } from '../utils/titleSanitizer';
 import { DeskSpaceLogo } from './DeskSpaceLogo';
+import { LiveVideoPlayer } from './LiveVideoPlayer';
 
 interface WallpaperCardProps {
   wallpaper: Wallpaper;
@@ -160,8 +162,11 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
       });
     }
 
-    // Resolve grid video source cleanly
+    // Resolve grid video source cleanly & preconnect CDN origin for instant streaming
     const rawVideo = gridVideoCandidate;
+    if (rawVideo) {
+      preconnectMediaOrigin(rawVideo);
+    }
     if (rawVideo && (rawVideo.startsWith('idb://') || rawVideo.startsWith('blob:'))) {
       safeResolveMediaUrl(wallpaper.id, rawVideo, wallpaper.category, currentTitle).then((resolved) => {
         if (isMounted) {
@@ -174,15 +179,6 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
 
     return () => {
       isMounted = false;
-      if (videoRef.current) {
-        try {
-          videoRef.current.pause();
-          videoRef.current.removeAttribute('src');
-          videoRef.current.load();
-        } catch {
-          // Ignore
-        }
-      }
     };
   }, [
     wallpaper.id,
@@ -245,16 +241,14 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
               hoverDebounceTimerRef.current = null;
             }
             setIsHoverIntentConfirmed(false);
-            setIsVideoPlaying(false);
             if (videoRef.current) {
               try {
                 videoRef.current.pause();
                 if (!isVideoOnlyCard) {
+                  setIsVideoPlaying(false);
                   videoRef.current.currentTime = 0;
                   videoRef.current.removeAttribute('src');
                   videoRef.current.load();
-                } else {
-                  videoRef.current.currentTime = 0.08;
                 }
               } catch {
                 // Ignore
@@ -306,10 +300,8 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
     if (video) {
       const releaseMediaBuffers = () => {
         try {
-          video.pause();
-          if (isVideoOnlyCard) {
-            video.currentTime = video.duration && video.duration > 0.12 ? 0.08 : 0;
-          } else {
+          if (!isVideoOnlyCard) {
+            video.pause();
             video.currentTime = 0;
             video.removeAttribute('src');
             video.load();
@@ -332,8 +324,8 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
     releaseHoverVideo();
   }, [releaseHoverVideo]);
 
-  // Never auto-load dozens of heavy streams in the main grid when a static poster exists;
-  // only stream on confirmed hover. For video-only cards (no poster), render paused on first frame.
+  // Poster-backed cards stream cleanly on confirmed hover with preload="auto" for instant playback;
+  // video-only cards (no poster) stream immediately with preload="auto" while in viewport.
   const shouldRenderHoverVideo = Boolean(
     !isVideoOnlyCard &&
       isVideo &&
@@ -351,9 +343,9 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
     const video = videoRef.current;
     if (video) {
       try {
-        if (!isVideoOnlyCard) {
-          video.load();
-        }
+        video.defaultMuted = true;
+        video.muted = true;
+        video.playsInline = true;
         playPromiseRef.current = video.play().catch((err) => {
           if (err?.name !== 'AbortError') {
             console.warn('Grid hover preview play deferred:', err);
@@ -433,33 +425,26 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
           </div>
         )}
 
-        {/* Video-only wallpaper (no static poster image): Lightweight metadata-only first frame paused cleanly */}
+        {/* Video-only wallpaper (no static poster image): Seamless autoPlay + preload="auto" + smooth indicator */}
         {isVideoOnlyCard ? (
-          <video
-            key={`${wallpaper.id}-frame`}
+          <LiveVideoPlayer
+            key={`${wallpaper.id}-frame-${resolvedVideoSource}`}
             ref={videoRef}
             src={resolvedVideoSource}
-            preload="metadata"
+            wallpaperId={wallpaper.id}
+            lang={lang}
             muted
             loop
-            playsInline
-            onLoadedMetadata={(e) => {
-              const vid = e.currentTarget;
-              if (!isHoverIntentConfirmed) {
-                try {
-                  vid.pause();
-                  if (!vid.duration || vid.duration > 0.12) {
-                    vid.currentTime = 0.08;
-                  }
-                } catch {
-                  // Ignore seek restriction
-                }
-              }
+            pausePlayback={!isInViewport}
+            compactIndicator
+            showIndicator={isInViewport}
+            indicatorPosition="bottom-left"
+            fallbackImageSrc={getCategoryFallback(wallpaper.category)}
+            onReady={() => setImageLoaded(true)}
+            onPlaying={() => {
               setImageLoaded(true);
+              setIsVideoPlaying(true);
             }}
-            onLoadedData={() => setImageLoaded(true)}
-            onSeeked={() => setImageLoaded(true)}
-            onPlaying={() => setIsVideoPlaying(true)}
             onPause={() => setIsVideoPlaying(false)}
             onError={() => {
               console.warn(`Video-only card failed for ${wallpaper.id}, falling back cleanly to poster.`);
@@ -468,10 +453,9 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
               setIsVideoPlaying(false);
               setImageLoaded(true);
             }}
+            containerClassName="relative w-full h-full"
             style={{ transform: 'translateZ(0)', willChange: 'transform' }}
-            className={`w-full h-full object-cover transition-all duration-500 group-hover:scale-105 transform-gpu will-change-transform [transform:translateZ(0)] ${
-              imageLoaded ? 'opacity-100' : 'opacity-0'
-            }`}
+            className="w-full h-full object-cover transition-all duration-500 group-hover:scale-105 transform-gpu will-change-transform [transform:translateZ(0)]"
           />
         ) : hasPermanentError || !currentImgSrc || currentImgSrc.trim() === '' ? (
           /* Fallback Placeholder UI: Rendered whenever an image fails or media is missing */
@@ -521,19 +505,21 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
           />
         )}
 
-        {/* Poster-backed Live Hover Video Player: Strictly loads on active hover with preload="none" */}
+        {/* Poster-backed Live Hover Video Player: Fast streaming with preload="auto" & smooth transition */}
         {shouldRenderHoverVideo && (
-          <video
-            key={`${wallpaper.id}-hover`}
+          <LiveVideoPlayer
+            key={`${wallpaper.id}-hover-${resolvedVideoSource}`}
             ref={videoRef}
             src={resolvedVideoSource}
+            wallpaperId={wallpaper.id}
             poster={staticPosterCandidate || undefined}
-            loop
+            lang={lang}
             muted
-            playsInline
-            preload="none"
-            autoPlay
-            onCanPlay={() => setImageLoaded(true)}
+            loop
+            hideVideoUntilReady
+            compactIndicator
+            indicatorPosition="bottom-left"
+            onReady={() => setImageLoaded(true)}
             onPlaying={() => setIsVideoPlaying(true)}
             onError={() => {
               console.warn(`Live hover preview failed for ${wallpaper.id}, falling back cleanly to poster.`);
@@ -541,10 +527,9 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
               setIsHoverIntentConfirmed(false);
               setIsVideoPlaying(false);
             }}
+            containerClassName="absolute inset-0 w-full h-full"
             style={{ transform: 'translateZ(0)', willChange: 'transform' }}
-            className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 transform-gpu will-change-transform [transform:translateZ(0)] ${
-              isVideoPlaying ? 'opacity-100' : 'opacity-0'
-            }`}
+            className="w-full h-full object-cover transform-gpu will-change-transform [transform:translateZ(0)]"
           />
         )}
 

@@ -438,8 +438,33 @@ ${wallpaperUrlNodes}
     );
   });
 
-  // Serve static files from public directory
-  app.use(express.static(path.resolve(__dirname, 'public')));
+  const staticMediaOptions = {
+    acceptRanges: true,
+    etag: true,
+    lastModified: true,
+    setHeaders: (res: express.Response, filePath: string) => {
+      const lower = filePath.toLowerCase();
+      if (/\.(mp4|m4v|webm|mov)$/i.test(lower)) {
+        res.setHeader('Accept-Ranges', 'bytes');
+        res.setHeader('Cache-Control', 'public, max-age=31536000, stale-while-revalidate=604800');
+        if (lower.endsWith('.webm')) {
+          res.setHeader('Content-Type', 'video/webm');
+        } else if (lower.endsWith('.mov')) {
+          res.setHeader('Content-Type', 'video/quicktime');
+        } else {
+          res.setHeader('Content-Type', 'video/mp4');
+        }
+      } else if (/\.(jpg|jpeg|png|webp|avif|svg)$/i.test(lower)) {
+        res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=2592000');
+      } else if (lower.endsWith('.wasm')) {
+        res.setHeader('Content-Type', 'application/wasm');
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      }
+    },
+  };
+
+  // Serve static files from public directory with fast byte-range streaming & caching
+  app.use(express.static(path.resolve(__dirname, 'public'), staticMediaOptions));
 
   // Static Wallpapers JSON Endpoints for CDN & API Consumers
   app.get('/wallpapers.json', (_req, res) => {
@@ -1148,7 +1173,7 @@ Classify and generate the structured action.`;
     app.get(['/', '/index.html'], (_req, res) => {
       serveHtmlWithRuntimeEnv(res);
     });
-    app.use(express.static(distPath, { index: false }));
+    app.use(express.static(distPath, { index: false, ...staticMediaOptions }));
     app.get('*', (_req, res) => {
       serveHtmlWithRuntimeEnv(res);
     });

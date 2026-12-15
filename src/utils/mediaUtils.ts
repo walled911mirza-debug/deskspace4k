@@ -58,6 +58,94 @@ export function isVideoUrl(url: string | undefined): boolean {
   );
 }
 
+const preconnectedOrigins = new Set<string>();
+
+/**
+ * Establishes early DNS + TLS connection for remote media / Supabase Storage CDNs
+ * so video streams begin transferring immediately without handshake buffering.
+ */
+export function preconnectMediaOrigin(url: string | undefined): void {
+  if (!url || typeof document === 'undefined') return;
+  if (!url.startsWith('http://') && !url.startsWith('https://')) return;
+  try {
+    const { origin } = new URL(url);
+    if (!origin || origin === window.location.origin || preconnectedOrigins.has(origin)) {
+      return;
+    }
+    preconnectedOrigins.add(origin);
+
+    const dnsLink = document.createElement('link');
+    dnsLink.rel = 'dns-prefetch';
+    dnsLink.href = origin;
+    document.head.appendChild(dnsLink);
+
+    const preconnectLink = document.createElement('link');
+    preconnectLink.rel = 'preconnect';
+    preconnectLink.href = origin;
+    preconnectLink.crossOrigin = 'anonymous';
+    document.head.appendChild(preconnectLink);
+  } catch {
+    // Ignore invalid URLs
+  }
+}
+
+/**
+ * Resolves the lightest fast-streaming video URL for previews (prefers compressed previewUrl
+ * over heavy fullUrl when available, while falling back cleanly across all legacy fields).
+ */
+export function getPreferredVideoStreamUrl(
+  media:
+    | {
+        previewUrl?: string;
+        videoUrl?: string;
+        imageUrl?: string;
+        fileUrl?: string;
+        fullUrl?: string;
+        url?: string;
+        isLive?: boolean;
+        formatType?: string;
+      }
+    | null
+    | undefined
+): string {
+  if (!media) return '';
+  const candidates = [
+    media.previewUrl && isVideoUrl(media.previewUrl) ? media.previewUrl.trim() : '',
+    media.videoUrl ? media.videoUrl.trim() : '',
+    media.imageUrl && isVideoUrl(media.imageUrl) ? media.imageUrl.trim() : '',
+    media.fileUrl && isVideoUrl(media.fileUrl) ? media.fileUrl.trim() : '',
+    media.fullUrl && isVideoUrl(media.fullUrl) ? media.fullUrl.trim() : '',
+    media.url && isVideoUrl(media.url) ? media.url.trim() : '',
+  ];
+  const matched = candidates.find((c) => Boolean(c));
+  if (matched) return matched;
+  if (media.isLive || media.formatType === 'video') {
+    return (
+      (media.fullUrl || '').trim() ||
+      (media.fileUrl || '').trim() ||
+      (media.imageUrl || '').trim() ||
+      (media.url || '').trim()
+    );
+  }
+  return '';
+}
+
+/**
+ * Infers accurate streaming MIME types for uploaded video & image files.
+ */
+export function inferMediaMimeType(fileName: string | undefined, fallback: string = 'video/mp4'): string {
+  const lower = (fileName || '').toLowerCase();
+  if (lower.endsWith('.webm')) return 'video/webm';
+  if (lower.endsWith('.mov')) return 'video/quicktime';
+  if (lower.endsWith('.m4v') || lower.endsWith('.mp4')) return 'video/mp4';
+  if (lower.endsWith('.mkv')) return 'video/x-matroska';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.avif')) return 'image/avif';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  return fallback;
+}
+
 /**
  * Normalizes legacy asset paths (e.g., from old localStorage sessions) to working URLs.
  */

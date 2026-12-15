@@ -51,6 +51,8 @@ import {
   markUrlAsFailed,
   clearFailedUrl,
   isVideoUrl,
+  preconnectMediaOrigin,
+  getPreferredVideoStreamUrl,
 } from '../utils/mediaUtils';
 import { safeResolveMediaUrl, getDarkNeonPlaceholder } from '../utils/safeBlobLoader';
 import { cleanWallpaperTitle, extractResolutionFromTitle } from '../utils/titleSanitizer';
@@ -221,13 +223,7 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
     );
   });
   const [resolvedVideoSource, setResolvedVideoSource] = useState<string>(() => {
-    if (!initialWallpaper) return '';
-    return (
-      (initialWallpaper.fullUrl && isVideoUrl(initialWallpaper.fullUrl) ? initialWallpaper.fullUrl : '') ||
-      initialWallpaper.videoUrl ||
-      (isVideoUrl(initialWallpaper.url) ? initialWallpaper.url : '') ||
-      (initialWallpaper.previewUrl && isVideoUrl(initialWallpaper.previewUrl) ? initialWallpaper.previewUrl : '')
-    );
+    return getPreferredVideoStreamUrl(initialWallpaper);
   });
 
   useEffect(() => {
@@ -326,15 +322,9 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
         }
       }
 
-      const rawVid =
-        (targetWp.fullUrl && isVideoUrl(targetWp.fullUrl) ? targetWp.fullUrl : undefined) ||
-        targetWp.videoUrl ||
-        (targetWp.imageUrl && isVideoUrl(targetWp.imageUrl) ? targetWp.imageUrl : undefined) ||
-        (targetWp.fileUrl && isVideoUrl(targetWp.fileUrl) ? targetWp.fileUrl : undefined) ||
-        (isVideoUrl(targetWp.url) ? targetWp.url : undefined) ||
-        (targetWp.previewUrl && isVideoUrl(targetWp.previewUrl) ? targetWp.previewUrl : undefined) ||
-        (isLive ? targetWp.fullUrl || targetWp.fileUrl || targetWp.imageUrl || targetWp.url : '');
+      const rawVid = getPreferredVideoStreamUrl(targetWp);
       if (isLive && rawVid) {
+        preconnectMediaOrigin(rawVid);
         if (rawVid.startsWith('idb://') || rawVid.startsWith('blob:')) {
           const resolvedVid = await safeResolveMediaUrl(targetWp.id, rawVid, targetWp.category, cleanTitleStr);
           if (isMounted && resolvedVid) {
@@ -1174,6 +1164,11 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
                   if (!isVideoReady) {
                     setIsVideoReady(true);
                     setImageLoaded(true);
+                    setIsSlowStream(false);
+                  }
+                }}
+                onStalled={() => {
+                  if (!isVideoReady) {
                     setIsSlowStream(false);
                   }
                 }}

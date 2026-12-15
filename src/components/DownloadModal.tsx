@@ -36,6 +36,8 @@ import {
   markUrlAsFailed,
   clearFailedUrl,
   isVideoUrl,
+  preconnectMediaOrigin,
+  getPreferredVideoStreamUrl,
 } from '../utils/mediaUtils';
 import { safeResolveMediaUrl } from '../utils/safeBlobLoader';
 import { cleanWallpaperTitle } from '../utils/titleSanitizer';
@@ -154,16 +156,7 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
   }, []);
 
   const rawModalVideoCandidate = React.useMemo(() => {
-    if (!wallpaper) return '';
-    return (
-      (wallpaper.previewUrl && isVideoUrl(wallpaper.previewUrl) ? wallpaper.previewUrl : '') ||
-      wallpaper.videoUrl ||
-      (isVideoUrl(wallpaper.imageUrl) ? wallpaper.imageUrl : '') ||
-      (isVideoUrl(wallpaper.fileUrl) ? wallpaper.fileUrl : '') ||
-      (isVideoUrl(wallpaper.fullUrl) ? wallpaper.fullUrl : '') ||
-      (isVideoUrl(wallpaper.url) ? wallpaper.url : '') ||
-      ''
-    );
+    return getPreferredVideoStreamUrl(wallpaper);
   }, [
     wallpaper?.id,
     wallpaper?.previewUrl,
@@ -172,6 +165,8 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
     wallpaper?.fileUrl,
     wallpaper?.fullUrl,
     wallpaper?.url,
+    wallpaper?.isLive,
+    wallpaper?.formatType,
   ]);
 
   const hasLiveVideoCapability = Boolean(
@@ -228,6 +223,9 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
       setIsSlowStream(false);
       setStreamRetryKey(0);
 
+      if (rawModalVideoCandidate) {
+        preconnectMediaOrigin(rawModalVideoCandidate);
+      }
       if (rawModalVideoCandidate && (rawModalVideoCandidate.startsWith('idb://') || rawModalVideoCandidate.startsWith('blob:'))) {
         safeResolveMediaUrl(
           wallpaper.id,

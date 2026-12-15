@@ -7,7 +7,7 @@ import {
   WALLPAPERS_TABLE,
 } from './supabase';
 import { slugify } from '../utils/storageManager';
-import { isVideoUrl } from '../utils/mediaUtils';
+import { isVideoUrl, inferMediaMimeType } from '../utils/mediaUtils';
 
 const VALID_CATEGORIES: Category[] = [
   'Anime',
@@ -527,12 +527,17 @@ export async function uploadFileToWallpapersBucket(
     const safeName = sanitizeStorageFileName(rawName, fallbackExt);
     const uniquePath = `${folder}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}_${safeName}`;
 
+    const resolvedContentType =
+      file.type && file.type !== 'application/octet-stream'
+        ? file.type
+        : inferMediaMimeType(safeName, folder === 'videos' ? 'video/mp4' : 'image/jpeg');
+
     const { error: uploadError } = await supabase.storage
       .from(WALLPAPERS_BUCKET)
       .upload(uniquePath, file, {
         cacheControl: '31536000',
         upsert: true,
-        contentType: file.type || (folder === 'videos' ? 'video/mp4' : 'image/jpeg'),
+        contentType: resolvedContentType,
       });
 
     if (uploadError) {
