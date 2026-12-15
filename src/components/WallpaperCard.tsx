@@ -70,7 +70,6 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
     (!isVideoUrl(rawPreviewTarget) ? rawPreviewTarget : '');
 
   const previewIsDirectVideo = Boolean(rawPreviewTarget && isVideoUrl(rawPreviewTarget));
-  const shouldAutoPlayPreviewVideo = Boolean(previewIsDirectVideo && !staticPosterCandidate);
 
   // Check whether this item has live motion / video capability
   const isLiveMedia = Boolean(
@@ -264,16 +263,14 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
     }, 150);
   }, [isVideo, isInViewport, videoError]);
 
-  // 2. Hardware Acceleration & Resource Cleanup on mouse leave
-  const handleMouseLeave = useCallback(() => {
+  // 2. Hardware Acceleration & Resource Cleanup on mouse leave (always pause & clear src so bandwidth stays free)
+  const releaseHoverVideo = useCallback(() => {
     if (hoverDebounceTimerRef.current) {
       clearTimeout(hoverDebounceTimerRef.current);
       hoverDebounceTimerRef.current = null;
     }
 
     setIsHovered(false);
-    if (shouldAutoPlayPreviewVideo) return;
-
     setIsHoverIntentConfirmed(false);
     setIsVideoPlaying(false);
 
@@ -297,27 +294,38 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
         releaseMediaBuffers();
       }
     }
-  }, [shouldAutoPlayPreviewVideo]);
+  }, []);
 
+  const handleMouseLeave = useCallback(() => {
+    releaseHoverVideo();
+  }, [releaseHoverVideo]);
+
+  // Never auto-load dozens of videos simultaneously in the main grid; only stream on active confirmed hover
   const shouldRenderVideo = Boolean(
     isVideo &&
       resolvedVideoSource &&
       resolvedVideoSource.trim() !== '' &&
       !videoError &&
-      ((shouldAutoPlayPreviewVideo && isInViewport) || isHoverIntentConfirmed)
+      isHoverIntentConfirmed &&
+      isInViewport
   );
 
-  // Playback handler triggered when video mounts (viewport autoplay for video-only previewUrl or confirmed 150ms hover)
+  // Playback handler triggered strictly on confirmed 150ms hover inside viewport
   useEffect(() => {
     if (!shouldRenderVideo) return;
 
     const video = videoRef.current;
     if (video) {
-      playPromiseRef.current = video.play().catch((err) => {
-        if (err?.name !== 'AbortError') {
-          console.warn('Grid video preview play deferred:', err);
-        }
-      });
+      try {
+        video.load();
+        playPromiseRef.current = video.play().catch((err) => {
+          if (err?.name !== 'AbortError') {
+            console.warn('Grid hover preview play deferred:', err);
+          }
+        });
+      } catch {
+        // Ignore
+      }
     }
   }, [shouldRenderVideo]);
 
@@ -348,8 +356,9 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
     setImageLoaded(true);
   }, [fallbackLevel, wallpaper.category, currentTitle, currentImgSrc]);
 
-  // Navigation click
+  // Navigation click: immediately stop any hover stream so preview modal gets full bandwidth
   const handleCardClick = () => {
+    releaseHoverVideo();
     if (onOpenDetails) {
       onOpenDetails(wallpaper);
     } else {
@@ -436,22 +445,22 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
           />
         )}
 
-        {/* Video Player: Strictly uses lightweight preview_url video in grid with preload="metadata" so poster stays crisp until playback */}
+        {/* Video Player: Strictly loads on active hover with preload="none" so main gallery bandwidth stays free */}
         {shouldRenderVideo && (
           <video
+            key={`${wallpaper.id}-hover`}
             ref={videoRef}
             src={resolvedVideoSource}
             poster={staticPosterCandidate || undefined}
             loop
             muted
             playsInline
-            preload="metadata"
+            preload="none"
             autoPlay
-            onLoadedData={() => setImageLoaded(true)}
+            onCanPlay={() => setImageLoaded(true)}
             onPlaying={() => setIsVideoPlaying(true)}
             onError={() => {
-              console.warn(`Live video stream failed for ${wallpaper.id}, falling back cleanly to poster.`);
-              markUrlAsFailed(resolvedVideoSource);
+              console.warn(`Live hover preview failed for ${wallpaper.id}, falling back cleanly to poster.`);
               setVideoError(true);
               setIsHoverIntentConfirmed(false);
               setIsVideoPlaying(false);
@@ -463,12 +472,12 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
           />
         )}
 
-        {/* Subtle hover play hint for Live Wallpapers */}
-        {isVideo && !shouldRenderVideo && (
-          <div className="absolute bottom-2 right-2 sm:bottom-2.5 sm:right-2.5 px-1.5 sm:px-2 py-0.5 rounded-md bg-black/75 backdrop-blur-md border border-white/10 text-[9px] sm:text-[10px] font-medium text-neutral-300 flex items-center gap-1 opacity-90 group-hover:opacity-100 transition-opacity pointer-events-none z-10">
+        {/* Clean Live / 4K indicator pill on animated wallpapers */}
+        {isLiveMedia && !isVideoPlaying && (
+          <div className="absolute bottom-2 right-2 sm:bottom-2.5 sm:right-2.5 px-2 py-0.5 rounded-md bg-black/75 backdrop-blur-md border border-rose-500/35 text-[9px] sm:text-[10px] font-bold text-neutral-100 flex items-center gap-1 opacity-95 group-hover:opacity-100 transition-opacity pointer-events-none z-10">
             <Play className="w-2.5 h-2.5 fill-rose-400 text-rose-400" />
-            <span className="font-mono text-[8px] sm:text-[9px] text-neutral-200 hidden xs:inline sm:inline">
-              {lang === 'ar' ? 'معاينة' : 'Play'}
+            <span className="font-mono text-[8px] sm:text-[9px] tracking-tight">
+              {lang === 'ar' ? 'حي · 4K' : 'Live / 4K'}
             </span>
           </div>
         )}
@@ -494,10 +503,10 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
                   <span className="hidden sm:inline">9:16</span>
                 </span>
               )}
-              {wallpaper.isLive && (
+              {(wallpaper.isLive || isLiveMedia) && (
                 <span className="inline-flex items-center gap-0.5 sm:gap-1 px-1 sm:px-1.5 py-0.5 rounded-md text-[9px] sm:text-[10px] font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30">
                   <Play className="w-2.5 h-2.5 fill-current" />
-                  <span className="text-[8px] sm:text-[9px]">60FPS</span>
+                  <span className="text-[8px] sm:text-[9px]">{lang === 'ar' ? 'حي 4K' : 'Live / 4K'}</span>
                 </span>
               )}
             </div>
@@ -519,7 +528,10 @@ const WallpaperCardComponent: React.FC<WallpaperCardProps> = ({
         <div className="mt-2.5 sm:mt-4 pt-2 sm:pt-3 border-t border-[#222432] flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
-            onClick={() => onOpenDownloadModal(wallpaper)}
+            onClick={() => {
+              releaseHoverVideo();
+              onOpenDownloadModal(wallpaper);
+            }}
             className={`flex-1 flex items-center justify-center gap-1.5 sm:gap-2 min-h-[42px] sm:min-h-[44px] py-2 px-2 sm:px-3.5 rounded-xl text-[11px] sm:text-xs font-bold transition-all shadow-sm cursor-pointer touch-manipulation active:scale-[0.98] ${
               isMobileCard
                 ? 'bg-gradient-to-r from-emerald-500/20 via-cyan-500/20 to-blue-500/20 hover:from-emerald-500 hover:to-cyan-500 text-emerald-300 hover:text-black border border-emerald-500/30'

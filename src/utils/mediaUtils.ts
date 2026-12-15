@@ -36,6 +36,12 @@ export function markUrlAsFailed(url: string) {
   }
 }
 
+export function clearFailedUrl(url: string | undefined) {
+  if (url) {
+    failedUrls.delete(url);
+  }
+}
+
 export function isUrlFailed(url: string | undefined): boolean {
   if (!url) return true;
   return failedUrls.has(url);

@@ -29,6 +29,7 @@ import {
   Image as ImageIcon,
   HelpCircle,
   Apple,
+  RotateCcw,
 } from 'lucide-react';
 import { Wallpaper, Category, Language } from '../types';
 import { translations } from '../translations';
@@ -48,6 +49,7 @@ import {
   getCategoryFallback,
   getSvgCardPlaceholder,
   markUrlAsFailed,
+  clearFailedUrl,
   isVideoUrl,
 } from '../utils/mediaUtils';
 import { safeResolveMediaUrl, getDarkNeonPlaceholder } from '../utils/safeBlobLoader';
@@ -175,6 +177,8 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
   const [isMuted, setIsMuted] = useState(true);
   const [videoError, setVideoError] = useState(false);
   const [isVideoReady, setIsVideoReady] = useState(false);
+  const [isSlowStream, setIsSlowStream] = useState(false);
+  const [streamRetryKey, setStreamRetryKey] = useState(0);
   const [imageLoaded, setImageLoaded] = useState(false);
   const [fallbackLevel, setFallbackLevel] = useState(0);
 
@@ -182,6 +186,23 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
   const videoRef = useRef<HTMLVideoElement>(null);
   const theaterRef = useRef<HTMLDivElement>(null);
   const resDropdownRef = useRef<HTMLDivElement>(null);
+  const allWallpapersRef = useRef<Wallpaper[]>(allWallpapers);
+
+  useEffect(() => {
+    allWallpapersRef.current = allWallpapers;
+  }, [allWallpapers]);
+
+  const cleanupVideoElement = (videoEl: HTMLVideoElement | null) => {
+    if (!videoEl) return;
+    try {
+      videoEl.pause();
+      videoEl.currentTime = 0;
+      videoEl.removeAttribute('src');
+      videoEl.load();
+    } catch {
+      // ignore
+    }
+  };
 
   const [previewImgUrl, setPreviewImgUrl] = useState<string>(() => {
     if (!initialWallpaper) return '';
@@ -231,6 +252,8 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
     // Immediately reset media and playback state
     setImageLoaded(false);
     setIsVideoReady(false);
+    setIsSlowStream(false);
+    setStreamRetryKey(0);
     setPreviewImgUrl('');
     setResolvedVideoSource('');
     setVideoError(false);
@@ -244,15 +267,7 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
     setIsPlaying(true);
     setIsMuted(true);
 
-    if (videoRef.current) {
-      try {
-        videoRef.current.pause();
-        videoRef.current.removeAttribute('src');
-        videoRef.current.load();
-      } catch {
-        // ignore
-      }
-    }
+    cleanupVideoElement(videoRef.current);
 
     if (!routeIdentifier) {
       setActiveWallpaper(null);
@@ -341,7 +356,7 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
     setNotFound(false);
     setFetchError(null);
 
-    fetchWallpaperByIdOrSlug(routeIdentifier, allWallpapers)
+    fetchWallpaperByIdOrSlug(routeIdentifier, allWallpapersRef.current)
       .then(({ wallpaper: found, error }) => {
         if (!isMounted) return;
         if (error && !found) {
@@ -371,17 +386,56 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
 
     return () => {
       isMounted = false;
-      if (videoRef.current) {
+      cleanupVideoElement(videoRef.current);
+    };
+  }, [routeIdentifier, initialWallpaper?.id, retryCount]);
+
+  // Ensure live video forces .load() and .play() immediately when resolvedVideoSource or wallpaper changes, and releases stream on close/switch
+  useEffect(() => {
+    if (!activeWallpaper || !resolvedVideoSource || videoError) {
+      cleanupVideoElement(videoRef.current);
+      return;
+    }
+
+    setIsVideoReady(false);
+    setIsSlowStream(false);
+
+    const slowTimer = setTimeout(() => {
+      setIsSlowStream(true);
+    }, 10000);
+
+    const rafId = requestAnimationFrame(() => {
+      const video = videoRef.current;
+      if (video) {
         try {
-          videoRef.current.pause();
-          videoRef.current.removeAttribute('src');
-          videoRef.current.load();
+          video.muted = isMuted;
+          video.load();
+          video.play().catch((err) => {
+            if (err?.name !== 'AbortError') {
+              console.warn('Details theater video autoplay deferred:', err);
+            }
+          });
         } catch {
           // ignore
         }
       }
+    });
+
+    return () => {
+      clearTimeout(slowTimer);
+      cancelAnimationFrame(rafId);
+      cleanupVideoElement(videoRef.current);
     };
-  }, [routeIdentifier, initialWallpaper?.id, allWallpapers, lang, retryCount]);
+  }, [activeWallpaper?.id, resolvedVideoSource, videoError, streamRetryKey]);
+
+  const handleRetryStream = () => {
+    clearFailedUrl(resolvedVideoSource);
+    cleanupVideoElement(videoRef.current);
+    setVideoError(false);
+    setIsVideoReady(false);
+    setIsSlowStream(false);
+    setStreamRetryKey((k) => k + 1);
+  };
 
   useEffect(() => {
     const imgEl = posterImgRef.current;
@@ -982,7 +1036,7 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
               </div>
             )}
 
-            {/* Always keep crisp poster thumbnail visible immediately while background video buffers */}
+            {/* Always keep crisp poster thumbnail visible immediately at full opacity while video buffers */}
             {previewImgUrl && previewImgUrl.trim() !== '' && (
               <img
                 ref={posterImgRef}
@@ -992,15 +1046,16 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
                 referrerPolicy="no-referrer"
                 onLoad={() => setImageLoaded(true)}
                 onError={handleImageError}
-                className={`w-full h-full object-contain max-h-[78vh] transition-transform duration-500 select-none transform-gpu will-change-transform [transform:translate3d(0,0,0)] ${
+                className={`w-full h-full object-contain max-h-[78vh] opacity-100 transition-transform duration-500 select-none transform-gpu will-change-transform [transform:translate3d(0,0,0)] ${
                   !isVideo && isZoomed ? 'scale-125' : 'scale-100'
                 }`}
               />
             )}
 
-            {/* Layer Live Video seamlessly on top once frames buffer cleanly */}
+            {/* Layer Live Video seamlessly on top with key={wallpaper.id-retry} and preload="auto" */}
             {isVideo && resolvedVideoSource && resolvedVideoSource.trim() !== '' && (
               <video
+                key={`${wallpaper.id}-${streamRetryKey}`}
                 ref={videoRef}
                 src={resolvedVideoSource}
                 poster={(previewImgUrl && !isVideoUrl(previewImgUrl) ? previewImgUrl : '') || wallpaper.posterUrl || undefined}
@@ -1008,34 +1063,64 @@ const WallpaperDetailsPageComponent: React.FC<WallpaperDetailsPageProps> = ({
                 loop
                 muted={isMuted}
                 playsInline
-                preload="metadata"
-                onLoadedData={() => {
-                  setIsVideoReady(true);
-                  setImageLoaded(true);
-                }}
+                preload="auto"
                 onCanPlay={() => {
                   setIsVideoReady(true);
                   setImageLoaded(true);
+                  setIsSlowStream(false);
                 }}
                 onPlaying={() => {
                   setIsVideoReady(true);
                   setImageLoaded(true);
+                  setIsSlowStream(false);
                 }}
                 onError={() => {
                   console.warn(`Video playback error for ${wallpaper.id}, falling back to static 4K image.`);
-                  markUrlAsFailed(resolvedVideoSource);
                   setVideoError(true);
                   setIsVideoReady(false);
-                  setPreviewImgUrl(
-                    wallpaper.posterUrl ||
-                      wallpaper.thumbnailUrl ||
-                      getDarkNeonPlaceholder(currentTitle, wallpaper.category)
-                  );
+                  setIsSlowStream(false);
                 }}
                 className={`absolute inset-0 w-full h-full object-contain max-h-[78vh] select-none transition-opacity duration-300 transform-gpu will-change-transform [transform:translate3d(0,0,0)] ${
                   isVideoReady ? 'opacity-100' : 'opacity-0'
                 }`}
               />
+            )}
+
+            {/* Subtle loading spinner badge on top of sharp poster while live video buffers */}
+            {isVideo && resolvedVideoSource && !isVideoReady && !videoError && imageLoaded && (
+              <div className="absolute top-4 left-4 right-4 sm:right-auto flex flex-wrap items-center gap-2 z-20">
+                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/80 backdrop-blur-md border border-cyan-500/35 text-xs font-semibold text-cyan-200 shadow-lg">
+                  <span className="w-3.5 h-3.5 border-2 border-cyan-400/30 border-t-cyan-400 rounded-full animate-spin shrink-0" />
+                  <span>{lang === 'ar' ? 'جاري تشغيل الفيديو الحي...' : 'Loading live video...'}</span>
+                </div>
+                {isSlowStream && (
+                  <button
+                    type="button"
+                    onClick={handleRetryStream}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cyan-500 hover:bg-cyan-400 text-black font-bold text-xs shadow-md cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{lang === 'ar' ? 'إعادة تشغيل البث' : 'Retry stream'}</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Error fallback pill with Retry stream button when video stream fails */}
+            {isLiveMedia && videoError && (
+              <div className="absolute top-4 left-4 right-4 sm:right-auto flex flex-wrap items-center gap-2 z-20">
+                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/85 backdrop-blur-md border border-rose-500/40 text-xs text-rose-200 shadow-lg">
+                  <span>{lang === 'ar' ? 'تعذر تحميل البث الحي' : 'Live stream unavailable'}</span>
+                  <button
+                    type="button"
+                    onClick={handleRetryStream}
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/40 text-white font-bold cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>{lang === 'ar' ? 'إعادة المحاولة' : 'Retry stream'}</span>
+                  </button>
+                </div>
+              </div>
             )}
 
             {/* Subtle Overlay Controls for Video */}
