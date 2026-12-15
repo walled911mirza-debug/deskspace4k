@@ -136,6 +136,7 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
   const [resolvedModalVideoUrl, setResolvedModalVideoUrl] = useState<string>('');
   const [videoError, setVideoError] = useState(false);
   const [isVideoPlaying, setIsVideoPlaying] = useState(false);
+  const [isAutoplayBlocked, setIsAutoplayBlocked] = useState(false);
   const [isSlowStream, setIsSlowStream] = useState(false);
   const [streamRetryKey, setStreamRetryKey] = useState(0);
   const videoRef = React.useRef<HTMLVideoElement>(null);
@@ -223,6 +224,7 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
       setPreviewImgUrl(safeImg);
       setVideoError(false);
       setIsVideoPlaying(false);
+      setIsAutoplayBlocked(false);
       setIsSlowStream(false);
       setStreamRetryKey(0);
 
@@ -244,6 +246,7 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
       cleanupVideoElement(videoRef.current);
       setResolvedModalVideoUrl('');
       setIsVideoPlaying(false);
+      setIsAutoplayBlocked(false);
       setVideoError(false);
       setIsSlowStream(false);
     }
@@ -270,41 +273,88 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
     cleanupVideoElement,
   ]);
 
-  // Force clean .load() + .play() when modal opens or wallpaper/tab changes, and release video memory immediately on close
+  // Smooth readiness & autoplay check whenever modal opens or active wallpaper/tab/source changes
   React.useEffect(() => {
     if (!isOpen || !wallpaper || !hasLiveVideoCapability || !resolvedModalVideoUrl || videoError) {
-      cleanupVideoElement(videoRef.current);
       return;
     }
 
     setIsVideoPlaying(false);
+    setIsAutoplayBlocked(false);
     setIsSlowStream(false);
 
+    const markVideoReadyIfBuffered = () => {
+      const video = videoRef.current;
+      if (!video) return false;
+      if (video.readyState >= 2) {
+        setIsVideoPlaying(true);
+        setIsSlowStream(false);
+        return true;
+      }
+      return false;
+    };
+
+    const attemptAutoplay = () => {
+      const video = videoRef.current;
+      if (!video) return;
+      try {
+        video.defaultMuted = true;
+        video.muted = true;
+        video.playsInline = true;
+        if (video.readyState >= 2) {
+          setIsVideoPlaying(true);
+          setIsSlowStream(false);
+        }
+        const playPromise = video.play();
+        if (playPromise && typeof playPromise.then === 'function') {
+          playPromise
+            .then(() => {
+              setIsVideoPlaying(true);
+              setIsAutoplayBlocked(false);
+              setIsSlowStream(false);
+            })
+            .catch((err) => {
+              if (err?.name === 'NotAllowedError') {
+                setIsAutoplayBlocked(true);
+                setIsSlowStream(false);
+              } else if (err?.name !== 'AbortError') {
+                console.warn('Preview modal video autoplay deferred:', err);
+              }
+            });
+        }
+      } catch {
+        // Handled via UI fallback / onError
+      }
+    };
+
     const slowTimer = setTimeout(() => {
-      setIsSlowStream(true);
-    }, 10000);
+      const video = videoRef.current;
+      if (video && video.readyState >= 2) {
+        setIsVideoPlaying(true);
+        setIsSlowStream(false);
+      } else {
+        setIsSlowStream(true);
+      }
+    }, 6500);
+
+    const readinessPoll = setInterval(() => {
+      if (markVideoReadyIfBuffered()) {
+        clearInterval(readinessPoll);
+      }
+    }, 250);
 
     const rafId = requestAnimationFrame(() => {
-      const video = videoRef.current;
-      if (video) {
-        try {
-          video.muted = true;
-          video.load();
-          video.play().catch((err) => {
-            if (err?.name !== 'AbortError') {
-              console.warn('Preview modal video autoplay deferred:', err);
-            }
-          });
-        } catch {
-          // Ignore playback init error; handled via UI/onError
-        }
+      if (!markVideoReadyIfBuffered()) {
+        attemptAutoplay();
+      } else {
+        attemptAutoplay();
       }
     });
 
     return () => {
       clearTimeout(slowTimer);
+      clearInterval(readinessPoll);
       cancelAnimationFrame(rafId);
-      cleanupVideoElement(videoRef.current);
     };
   }, [
     isOpen,
@@ -314,27 +364,51 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
     resolvedModalVideoUrl,
     videoError,
     streamRetryKey,
-    cleanupVideoElement,
   ]);
 
   const handleCloseModal = React.useCallback(() => {
     cleanupVideoElement(videoRef.current);
     setIsVideoPlaying(false);
+    setIsAutoplayBlocked(false);
     setIsSlowStream(false);
     onClose();
   }, [cleanupVideoElement, onClose]);
+
+  const handleManualPlay = React.useCallback(
+    (e?: React.MouseEvent) => {
+      if (e) e.stopPropagation();
+      const video = videoRef.current;
+      if (!video) return;
+      try {
+        video.defaultMuted = true;
+        video.muted = true;
+        video.playsInline = true;
+        video
+          .play()
+          .then(() => {
+            setIsVideoPlaying(true);
+            setIsAutoplayBlocked(false);
+            setIsSlowStream(false);
+          })
+          .catch(() => {});
+      } catch {
+        // ignore
+      }
+    },
+    []
+  );
 
   const handleRetryStream = React.useCallback(
     (e?: React.MouseEvent) => {
       if (e) e.stopPropagation();
       clearFailedUrl(resolvedModalVideoUrl);
-      cleanupVideoElement(videoRef.current);
       setVideoError(false);
       setIsVideoPlaying(false);
+      setIsAutoplayBlocked(false);
       setIsSlowStream(false);
       setStreamRetryKey((k) => k + 1);
     },
-    [resolvedModalVideoUrl, cleanupVideoElement]
+    [resolvedModalVideoUrl]
   );
 
   if (!isOpen || !wallpaper) return null;
@@ -594,7 +668,7 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
                     />
                     {hasLiveVideoCapability && resolvedModalVideoUrl && !videoError && (
                       <video
-                        key={`${wallpaper.id}-${activeTab}-${streamRetryKey}`}
+                        key={`${wallpaper.id}-${activeTab}-${resolvedModalVideoUrl}-${streamRetryKey}`}
                         ref={videoRef}
                         src={resolvedModalVideoUrl}
                         poster={wallpaper.posterUrl || previewImgUrl || undefined}
@@ -603,13 +677,28 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
                         muted
                         playsInline
                         preload="auto"
+                        onLoadedData={() => {
+                          setIsVideoPlaying(true);
+                          setIsSlowStream(false);
+                        }}
                         onCanPlay={() => {
+                          setIsVideoPlaying(true);
+                          setIsSlowStream(false);
+                        }}
+                        onCanPlayThrough={() => {
                           setIsVideoPlaying(true);
                           setIsSlowStream(false);
                         }}
                         onPlaying={() => {
                           setIsVideoPlaying(true);
+                          setIsAutoplayBlocked(false);
                           setIsSlowStream(false);
+                        }}
+                        onTimeUpdate={() => {
+                          if (!isVideoPlaying) {
+                            setIsVideoPlaying(true);
+                            setIsSlowStream(false);
+                          }
                         }}
                         onError={() => {
                           setVideoError(true);
@@ -621,14 +710,19 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
                         }`}
                       />
                     )}
-                    {/* Subtle non-blocking spinner while live video buffers */}
+                    {/* Smooth non-blocking buffering indicator & tap-to-play fallback */}
                     {hasLiveVideoCapability && resolvedModalVideoUrl && !isVideoPlaying && !videoError && (
                       <div className="absolute inset-x-2 bottom-3 flex flex-col items-center gap-1.5 z-20 pointer-events-auto">
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/80 backdrop-blur-md border border-cyan-500/35 text-[10px] font-semibold text-cyan-200 shadow-lg">
-                          <span className="w-3 h-3 border-2 border-cyan-400/30 border-t-cyan-400 rounded-full animate-spin shrink-0" />
-                          <span>{lang === 'ar' ? 'جاري تشغيل الفيديو...' : 'Loading live video...'}</span>
-                        </div>
-                        {isSlowStream && (
+                        {isAutoplayBlocked ? (
+                          <button
+                            type="button"
+                            onClick={handleManualPlay}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cyan-500 hover:bg-cyan-400 text-black font-bold text-[10px] shadow-lg cursor-pointer"
+                          >
+                            <Play className="w-3 h-3 fill-current" />
+                            <span>{lang === 'ar' ? 'اضغط للتشغيل' : 'Tap to play'}</span>
+                          </button>
+                        ) : isSlowStream ? (
                           <button
                             type="button"
                             onClick={handleRetryStream}
@@ -637,6 +731,11 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
                             <RotateCcw className="w-3 h-3" />
                             <span>{lang === 'ar' ? 'إعادة المحاولة' : 'Retry stream'}</span>
                           </button>
+                        ) : (
+                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/75 backdrop-blur-md border border-cyan-500/30 text-[10px] font-semibold text-cyan-200 shadow-lg animate-pulse">
+                            <span className="w-3 h-3 border-2 border-cyan-400/30 border-t-cyan-400 rounded-full animate-spin shrink-0" />
+                            <span>{lang === 'ar' ? 'تهيئة البث...' : 'Buffering preview...'}</span>
+                          </div>
                         )}
                       </div>
                     )}
@@ -680,7 +779,7 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
                   />
                   {hasLiveVideoCapability && resolvedModalVideoUrl && !videoError && (
                     <video
-                      key={`${wallpaper.id}-${activeTab}-${streamRetryKey}`}
+                      key={`${wallpaper.id}-${activeTab}-${resolvedModalVideoUrl}-${streamRetryKey}`}
                       ref={videoRef}
                       src={resolvedModalVideoUrl}
                       poster={wallpaper.posterUrl || previewImgUrl || undefined}
@@ -689,13 +788,28 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
                       muted
                       playsInline
                       preload="auto"
+                      onLoadedData={() => {
+                        setIsVideoPlaying(true);
+                        setIsSlowStream(false);
+                      }}
                       onCanPlay={() => {
+                        setIsVideoPlaying(true);
+                        setIsSlowStream(false);
+                      }}
+                      onCanPlayThrough={() => {
                         setIsVideoPlaying(true);
                         setIsSlowStream(false);
                       }}
                       onPlaying={() => {
                         setIsVideoPlaying(true);
+                        setIsAutoplayBlocked(false);
                         setIsSlowStream(false);
+                      }}
+                      onTimeUpdate={() => {
+                        if (!isVideoPlaying) {
+                          setIsVideoPlaying(true);
+                          setIsSlowStream(false);
+                        }
                       }}
                       onError={() => {
                         setVideoError(true);
@@ -707,14 +821,19 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
                       }`}
                     />
                   )}
-                  {/* Subtle non-blocking spinner while live video buffers */}
+                  {/* Smooth non-blocking buffering indicator & tap-to-play / retry fallback */}
                   {hasLiveVideoCapability && resolvedModalVideoUrl && !isVideoPlaying && !videoError && (
                     <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 z-20 pointer-events-auto">
-                      <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/80 backdrop-blur-md border border-cyan-500/35 text-[11px] font-semibold text-cyan-200 shadow-lg">
-                        <span className="w-3.5 h-3.5 border-2 border-cyan-400/30 border-t-cyan-400 rounded-full animate-spin shrink-0" />
-                        <span>{lang === 'ar' ? 'جاري تشغيل المعاينة الحية...' : 'Loading live stream...'}</span>
-                      </div>
-                      {isSlowStream && (
+                      {isAutoplayBlocked ? (
+                        <button
+                          type="button"
+                          onClick={handleManualPlay}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-cyan-500 hover:bg-cyan-400 text-black font-bold text-[11px] shadow-md cursor-pointer"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                          <span>{lang === 'ar' ? 'اضغط لتشغيل المعاينة الحية' : 'Tap to play live preview'}</span>
+                        </button>
+                      ) : isSlowStream ? (
                         <button
                           type="button"
                           onClick={handleRetryStream}
@@ -723,6 +842,11 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
                           <RotateCcw className="w-3 h-3" />
                           <span>{lang === 'ar' ? 'إعادة تشغيل البث' : 'Retry stream'}</span>
                         </button>
+                      ) : (
+                        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/75 backdrop-blur-md border border-cyan-500/30 text-[11px] font-semibold text-cyan-200 shadow-lg animate-pulse">
+                          <span className="w-3.5 h-3.5 border-2 border-cyan-400/30 border-t-cyan-400 rounded-full animate-spin shrink-0" />
+                          <span>{lang === 'ar' ? 'تهيئة المعاينة الحية...' : 'Buffering live stream...'}</span>
+                        </div>
                       )}
                     </div>
                   )}
