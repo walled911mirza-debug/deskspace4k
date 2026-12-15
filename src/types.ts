@@ -21,6 +21,8 @@ export interface Wallpaper {
   width: number;
   height: number;
   url: string;
+  imageUrl?: string;
+  fileUrl?: string;
   previewUrl?: string;
   fullUrl?: string;
   aspectRatio: string;

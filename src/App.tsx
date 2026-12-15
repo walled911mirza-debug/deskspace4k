@@ -591,6 +591,8 @@ export default function App() {
       (w.previewUrl && w.previewUrl.trim() !== '' && w.previewUrl !== 'undefined' && w.previewUrl !== 'null') ||
       (w.fullUrl && w.fullUrl.trim() !== '' && w.fullUrl !== 'undefined' && w.fullUrl !== 'null') ||
       (w.url && w.url.trim() !== '' && w.url !== 'undefined' && w.url !== 'null') ||
+      (w.imageUrl && w.imageUrl.trim() !== '' && w.imageUrl !== 'undefined' && w.imageUrl !== 'null') ||
+      (w.fileUrl && w.fileUrl.trim() !== '' && w.fileUrl !== 'undefined' && w.fileUrl !== 'null') ||
       (w.thumbnailUrl && w.thumbnailUrl.trim() !== '' && w.thumbnailUrl !== 'undefined') ||
       (w.posterUrl && w.posterUrl.trim() !== '' && w.posterUrl !== 'undefined') ||
       (w.videoUrl && w.videoUrl.trim() !== '' && w.videoUrl !== 'undefined')
@@ -800,8 +802,8 @@ export default function App() {
         });
 
         if (!res.configured) {
-          setWallpapers([]);
-          setDesktopTotalCount(0);
+          setWallpapers((prev) => (prev.length > 0 ? prev : INITIAL_WALLPAPERS));
+          setDesktopTotalCount(INITIAL_WALLPAPERS.filter((w) => !isMobileWallpaper(w)).length);
           setDesktopHasMore(false);
           setDesktopLoadedThroughPage(1);
           setWallpapersError(null);

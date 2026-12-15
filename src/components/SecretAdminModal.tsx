@@ -84,6 +84,7 @@ import {
   updateWallpaperWithSync,
   deleteWallpaperWithSync,
   bulkImportWallpapersToSupabase,
+  fetchAllWallpapersForAdmin,
 } from '../lib/wallpapersService';
 import {
   isValidHttpUrl,
@@ -535,6 +536,7 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
 }) => {
   const supabaseStatus = getSupabaseStatus();
   const [isCloudSyncing, setIsCloudSyncing] = useState<boolean>(false);
+  const [adminCloudWallpapers, setAdminCloudWallpapers] = useState<Wallpaper[] | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [passwordInput, setPasswordInput] = useState<string>('');
   const [authError, setAuthError] = useState<string | null>(null);
@@ -575,12 +577,36 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
     };
   }, []);
 
-  // Log clear Supabase configuration diagnostics whenever Admin opens or unlocks
+  // Log clear Supabase configuration diagnostics and hydrate full Supabase inventory when Admin opens
   useEffect(() => {
-    if (isOpen) {
-      logSupabaseDiagnostics(isAuthenticated ? 'admin-authenticated' : 'admin');
+    if (!isOpen) return;
+    logSupabaseDiagnostics(isAuthenticated ? 'admin-authenticated' : 'admin');
+    if (isAuthenticated && supabaseStatus.configured) {
+      let active = true;
+      fetchAllWallpapersForAdmin()
+        .then((res) => {
+          if (active && res.configured && !res.error) {
+            setAdminCloudWallpapers(res.wallpapers);
+          }
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+      };
     }
-  }, [isOpen, isAuthenticated]);
+  }, [isOpen, isAuthenticated, supabaseStatus.configured]);
+
+  const effectiveAdminWallpapers = React.useMemo(() => {
+    if (!adminCloudWallpapers) return wallpapers;
+    const byId = new Map<string, Wallpaper>();
+    adminCloudWallpapers.forEach((w) => {
+      if (w?.id) byId.set(w.id, w);
+    });
+    wallpapers.forEach((w) => {
+      if (w?.id) byId.set(w.id, w);
+    });
+    return Array.from(byId.values());
+  }, [adminCloudWallpapers, wallpapers]);
 
   // ==========================================
   // 1. Manual Upload Form State
@@ -903,6 +929,10 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
     setIsCloudSyncing(true);
     try {
       await onRefreshFromCloud();
+      const allRes = await fetchAllWallpapersForAdmin();
+      if (allRes.configured && !allRes.error) {
+        setAdminCloudWallpapers(allRes.wallpapers);
+      }
       setMasterSaveToast(
         lang === 'ar'
           ? 'تمت مزامنة البيانات مع Supabase بنجاح!'
@@ -2384,6 +2414,9 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
         return;
       }
 
+      setAdminCloudWallpapers((prev) =>
+        prev ? prev.map((item) => (item.id === res.wallpaper.id ? res.wallpaper : item)) : prev
+      );
       onUpdateWallpaper(res.wallpaper);
       setManageNoticeType('success');
       setManageNotice(
@@ -2591,6 +2624,9 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
         return;
       }
 
+      setAdminCloudWallpapers((prev) =>
+        prev ? prev.map((item) => (item.id === res.wallpaper.id ? res.wallpaper : item)) : prev
+      );
       onUpdateWallpaper(res.wallpaper);
       setEditingWallpaper(null);
       setManageNoticeType('success');
@@ -2623,7 +2659,7 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
 
     setIsDeletingWallpaper(true);
     try {
-      const targetWp = wallpapers.find((w) => w.id === id);
+      const targetWp = effectiveAdminWallpapers.find((w) => w.id === id);
 
       // Strictly delete from Supabase Storage bucket "wallpapers" + public.wallpapers
       const result = await deleteWallpaperWithSync(targetWp || id);
@@ -2631,7 +2667,8 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
         throw new Error(result.error || 'Failed to delete wallpaper from Supabase');
       }
 
-      // Synchronize parent React state after Supabase confirms
+      // Synchronize local Admin cache & parent React state after Supabase confirms
+      setAdminCloudWallpapers((prev) => (prev ? prev.filter((w) => w.id !== id) : prev));
       await onDeleteWallpaper(id);
 
       setWallpaperToDeleteId(null);
@@ -2657,7 +2694,7 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
   };
 
   // Filtered wallpapers for Manage Tab
-  const filteredWallpapers = wallpapers.filter((wp) => {
+  const filteredWallpapers = effectiveAdminWallpapers.filter((wp) => {
     const q = searchTerm.toLowerCase().trim();
     const safeTags = Array.isArray(wp.tags) ? wp.tags : [];
     const matchesQuery =
@@ -3041,7 +3078,7 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
                 <Layers className="w-4 h-4 text-cyan-400" />
                 <span>{lang === 'ar' ? 'إدارة الخلفيات' : 'Manage Wallpapers'}</span>
                 <span className="px-1.5 py-0.5 rounded bg-[#1B1D28] text-neutral-400 font-mono text-[10px]">
-                  {wallpapers.length}
+                  {effectiveAdminWallpapers.length}
                 </span>
               </button>
 
@@ -4213,20 +4250,57 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
                         <div className="space-y-2.5">
                           {/* Card Preview Header */}
                           <div className="relative aspect-video rounded-xl overflow-hidden bg-black/60 border border-white/5">
-                            <img
-                              src={
-                                (!isVideoUrl(wp.previewUrl) ? wp.previewUrl : undefined) ||
-                                wp.thumbnailUrl ||
-                                wp.posterUrl ||
-                                (!isVideoUrl(wp.url) ? wp.url : undefined) ||
-                                getCategoryFallback(wp.category)
+                            {(() => {
+                              const adminPosterSrc =
+                                (wp.posterUrl && !isVideoUrl(wp.posterUrl) ? wp.posterUrl : '') ||
+                                (wp.thumbnailUrl && !isVideoUrl(wp.thumbnailUrl) ? wp.thumbnailUrl : '') ||
+                                (wp.imageUrl && !isVideoUrl(wp.imageUrl) ? wp.imageUrl : '') ||
+                                (wp.previewUrl && !isVideoUrl(wp.previewUrl) ? wp.previewUrl : '') ||
+                                (wp.fullUrl && !isVideoUrl(wp.fullUrl) ? wp.fullUrl : '') ||
+                                (wp.fileUrl && !isVideoUrl(wp.fileUrl) ? wp.fileUrl : '') ||
+                                (wp.url && !isVideoUrl(wp.url) ? wp.url : '');
+                              const adminVideoSrc =
+                                wp.videoUrl ||
+                                (isVideoUrl(wp.previewUrl) ? wp.previewUrl : '') ||
+                                (isVideoUrl(wp.imageUrl) ? wp.imageUrl : '') ||
+                                (isVideoUrl(wp.fileUrl) ? wp.fileUrl : '') ||
+                                (isVideoUrl(wp.fullUrl) ? wp.fullUrl : '') ||
+                                (isVideoUrl(wp.url) ? wp.url : '');
+
+                              if (!adminPosterSrc && adminVideoSrc) {
+                                return (
+                                  <video
+                                    src={adminVideoSrc}
+                                    preload="metadata"
+                                    muted
+                                    playsInline
+                                    onLoadedMetadata={(e) => {
+                                      const vid = e.currentTarget;
+                                      try {
+                                        vid.pause();
+                                        if (!vid.duration || vid.duration > 0.12) {
+                                          vid.currentTime = 0.08;
+                                        }
+                                      } catch {
+                                        // ignore
+                                      }
+                                    }}
+                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                  />
+                                );
                               }
-                              alt={wp.title.en}
-                              onError={(e) => {
-                                (e.target as HTMLImageElement).src = getCategoryFallback(wp.category);
-                              }}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                            />
+
+                              return (
+                                <img
+                                  src={adminPosterSrc || getCategoryFallback(wp.category)}
+                                  alt={wp.title.en}
+                                  onError={(e) => {
+                                    (e.target as HTMLImageElement).src = getCategoryFallback(wp.category);
+                                  }}
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                />
+                              );
+                            })()}
                             <div className="absolute top-2 left-2 flex items-center gap-1.5">
                               <span className="px-2 py-0.5 rounded-md bg-black/70 backdrop-blur-md text-[10px] font-mono font-bold text-cyan-300 border border-white/10">
                                 {wp.resolution || '3840×2160'}
@@ -6146,14 +6220,14 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                     <div className="p-4 rounded-2xl bg-[#14151E] border border-[#232635]">
                       <div className="text-xs text-neutral-400">Total 4K Wallpapers</div>
-                      <div className="text-2xl font-black text-white font-mono mt-1">{wallpapers.length}</div>
+                      <div className="text-2xl font-black text-white font-mono mt-1">{effectiveAdminWallpapers.length}</div>
                       <div className="text-[10px] text-cyan-400 mt-1">Active in Repository</div>
                     </div>
 
                     <div className="p-4 rounded-2xl bg-[#14151E] border border-[#232635]">
                       <div className="text-xs text-neutral-400">Live Motion Wallpapers</div>
                       <div className="text-2xl font-black text-rose-400 font-mono mt-1">
-                        {wallpapers.filter((w) => w.isLive).length}
+                        {effectiveAdminWallpapers.filter((w) => w.isLive).length}
                       </div>
                       <div className="text-[10px] text-rose-300 mt-1">60 FPS Motion Video</div>
                     </div>

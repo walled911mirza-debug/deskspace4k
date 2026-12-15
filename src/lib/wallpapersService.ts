@@ -155,19 +155,44 @@ function parseResolutionDimensions(resolutionStr: string): { width: number; heig
   return null;
 }
 
+function resolveMediaField(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.toLowerCase() === 'null' || trimmed.toLowerCase() === 'undefined') {
+    return '';
+  }
+  if (
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('/') ||
+    trimmed.startsWith('./') ||
+    trimmed.startsWith('data:') ||
+    trimmed.startsWith('blob:') ||
+    trimmed.startsWith('idb://')
+  ) {
+    return trimmed;
+  }
+  if (supabase) {
+    const cleanPath = trimmed.replace(/^\/+/, '').replace(new RegExp(`^${WALLPAPERS_BUCKET}/`), '');
+    const { data } = supabase.storage.from(WALLPAPERS_BUCKET).getPublicUrl(cleanPath);
+    if (data?.publicUrl) return data.publicUrl;
+  }
+  return trimmed;
+}
+
 /**
  * Safely maps any public.wallpapers row into a normalized Wallpaper object.
- * Guarantees arrays and nested title objects are always valid so UI never crashes.
+ * Supports all legacy & dual-tier URL column names and guarantees arrays/objects never crash UI.
  */
 export function mapRowToWallpaper(row: Record<string, any> | null | undefined): Wallpaper | null {
-  if (!row || typeof row !== 'object' || !row.id) {
+  if (!row || typeof row !== 'object' || row.id === undefined || row.id === null) {
     return null;
   }
 
   const id = String(row.id).trim();
   if (!id) return null;
 
-  const parsedTitle = parseLocalizedText(row.title, 'Untitled 4K Wallpaper');
+  const parsedTitle = parseLocalizedText(row.title ?? row.name, 'Untitled 4K Wallpaper');
   const explicitTitleAr =
     typeof row.title_ar === 'string' && row.title_ar.trim() ? row.title_ar.trim() : '';
   const title = {
@@ -181,28 +206,14 @@ export function mapRowToWallpaper(row: Record<string, any> | null | undefined): 
       : undefined;
 
   const category = normalizeCategory(row.category);
-  const rawFullUrl =
-    typeof row.full_url === 'string' && row.full_url.trim() ? row.full_url.trim() : '';
-  const rawPreviewUrl =
-    typeof row.preview_url === 'string' && row.preview_url.trim() ? row.preview_url.trim() : '';
-  const rawImageUrl =
-    typeof row.image_url === 'string' && row.image_url.trim() ? row.image_url.trim() : undefined;
-  const rawFileUrl =
-    typeof row.file_url === 'string' && row.file_url.trim()
-      ? row.file_url.trim()
-      : rawImageUrl || (typeof row.url === 'string' && row.url.trim() ? row.url.trim() : '');
-  const rawVideoUrl =
-    typeof row.video_url === 'string' && row.video_url.trim() ? row.video_url.trim() : undefined;
-  const rawPosterUrl =
-    typeof row.poster_url === 'string' && row.poster_url.trim()
-      ? row.poster_url.trim()
-      : rawImageUrl && !isVideoUrl(rawImageUrl)
-      ? rawImageUrl
-      : undefined;
-  const rawThumbUrl =
-    typeof row.thumbnail_url === 'string' && row.thumbnail_url.trim()
-      ? row.thumbnail_url.trim()
-      : undefined;
+  const rawFullUrl = resolveMediaField(row.full_url ?? row.fullUrl);
+  const rawPreviewUrl = resolveMediaField(row.preview_url ?? row.previewUrl);
+  const rawImageUrl = resolveMediaField(row.image_url ?? row.imageUrl);
+  const rawFileUrl = resolveMediaField(row.file_url ?? row.fileUrl);
+  const rawUrlCol = resolveMediaField(row.url ?? row.media_url ?? row.src);
+  const rawVideoUrl = resolveMediaField(row.video_url ?? row.videoUrl);
+  const rawPosterUrl = resolveMediaField(row.poster_url ?? row.posterUrl);
+  const rawThumbUrl = resolveMediaField(row.thumbnail_url ?? row.thumbnailUrl);
 
   const tags = parseStringArray(row.tags, [category, '4K Ultra HD']);
   const colorPalette = parseStringArray(row.color_palette, [
@@ -240,8 +251,15 @@ export function mapRowToWallpaper(row: Record<string, any> | null | undefined): 
       : '16:9';
 
   const fullUrl =
-    rawFullUrl || rawVideoUrl || rawFileUrl || rawPosterUrl || rawThumbUrl || rawPreviewUrl || '';
-  const previewUrl = rawPreviewUrl || rawThumbUrl || rawPosterUrl || fullUrl || '';
+    rawFullUrl ||
+    rawVideoUrl ||
+    rawFileUrl ||
+    rawUrlCol ||
+    rawImageUrl ||
+    rawPosterUrl ||
+    rawThumbUrl ||
+    rawPreviewUrl ||
+    '';
 
   const inferredVideo = Boolean(
     row.is_live ||
@@ -249,25 +267,44 @@ export function mapRowToWallpaper(row: Record<string, any> | null | undefined): 
       row.format_type === 'video' ||
       isVideoUrl(fullUrl) ||
       isVideoUrl(rawFileUrl) ||
-      isVideoUrl(previewUrl)
+      isVideoUrl(rawImageUrl) ||
+      isVideoUrl(rawPreviewUrl) ||
+      isVideoUrl(rawUrlCol)
   );
 
   const videoUrl =
     rawVideoUrl ||
     (isVideoUrl(fullUrl) ? fullUrl : undefined) ||
     (isVideoUrl(rawFileUrl) ? rawFileUrl : undefined) ||
-    (isVideoUrl(previewUrl) ? previewUrl : undefined);
-  const url = fullUrl || rawFileUrl || previewUrl || videoUrl || '';
+    (isVideoUrl(rawImageUrl) ? rawImageUrl : undefined) ||
+    (isVideoUrl(rawPreviewUrl) ? rawPreviewUrl : undefined) ||
+    (isVideoUrl(rawUrlCol) ? rawUrlCol : undefined);
+
+  const url = fullUrl || rawFileUrl || rawImageUrl || rawPreviewUrl || videoUrl || rawUrlCol || '';
+
+  // Strictly extract real static image posters (never mask a video URL as a static poster image)
   const posterUrl =
-    rawPosterUrl ||
-    (previewUrl && !isVideoUrl(previewUrl) ? previewUrl : undefined) ||
-    (!isVideoUrl(url) && url ? url : undefined);
+    (rawPosterUrl && !isVideoUrl(rawPosterUrl) ? rawPosterUrl : undefined) ||
+    (rawThumbUrl && !isVideoUrl(rawThumbUrl) ? rawThumbUrl : undefined) ||
+    (rawImageUrl && !isVideoUrl(rawImageUrl) ? rawImageUrl : undefined) ||
+    (rawPreviewUrl && !isVideoUrl(rawPreviewUrl) ? rawPreviewUrl : undefined) ||
+    (rawFileUrl && !isVideoUrl(rawFileUrl) ? rawFileUrl : undefined) ||
+    (rawUrlCol && !isVideoUrl(rawUrlCol) ? rawUrlCol : undefined) ||
+    (url && !isVideoUrl(url) ? url : undefined);
+
   const thumbnailUrl =
-    rawThumbUrl ||
-    (previewUrl && !isVideoUrl(previewUrl) ? previewUrl : undefined) ||
+    (rawThumbUrl && !isVideoUrl(rawThumbUrl) ? rawThumbUrl : undefined) ||
+    posterUrl;
+
+  const previewUrl =
+    (rawPreviewUrl && !isVideoUrl(rawPreviewUrl) ? rawPreviewUrl : '') ||
+    thumbnailUrl ||
     posterUrl ||
-    previewUrl ||
-    (!isVideoUrl(url) && url ? url : undefined);
+    rawPreviewUrl ||
+    (rawImageUrl || '') ||
+    fullUrl ||
+    url ||
+    '';
 
   const createdAtRaw = typeof row.created_at === 'string' ? row.created_at : '';
   const createdAt =
@@ -285,6 +322,8 @@ export function mapRowToWallpaper(row: Record<string, any> | null | undefined): 
     width,
     height,
     url,
+    imageUrl: rawImageUrl || undefined,
+    fileUrl: rawFileUrl || undefined,
     previewUrl: previewUrl || undefined,
     fullUrl: fullUrl || undefined,
     aspectRatio,
@@ -383,8 +422,12 @@ function buildCoreRowFallback(row: SupabaseWallpaperRow): Record<string, any> {
 function extractMissingColumnName(errorMessage: string): string | null {
   const pgrstMatch = errorMessage.match(/Could not find the '([^']+)' column/i);
   if (pgrstMatch?.[1]) return pgrstMatch[1];
-  const pgMatch = errorMessage.match(/column "([^"]+)" of relation/i);
-  if (pgMatch?.[1]) return pgMatch[1];
+  const pgRelMatch = errorMessage.match(/column "([^"]+)" of relation/i);
+  if (pgRelMatch?.[1]) return pgRelMatch[1];
+  const pgQualifiedMatch = errorMessage.match(/column [a-zA-Z0-9_]+\.([a-zA-Z0-9_]+) does not exist/i);
+  if (pgQualifiedMatch?.[1]) return pgQualifiedMatch[1];
+  const pgPlainMatch = errorMessage.match(/column "([^"]+)" does not exist/i);
+  if (pgPlainMatch?.[1]) return pgPlainMatch[1];
   return null;
 }
 
@@ -639,46 +682,76 @@ export async function fetchWallpapersBatchFromSupabase(
   const sortBy = options.sortBy ?? 'latest';
   const search = sanitizeSearchFilterToken(options.searchQuery || '');
 
-  const runQuery = async (useStrictDeviceCols: boolean, searchMode: 'jsonb_and_ar' | 'text_only' | 'none') => {
+  const runQuery = async (
+    disabledCols: Set<string>,
+    searchMode: 'jsonb_and_ar' | 'text_only' | 'none'
+  ) => {
     let query = supabase!
       .from(WALLPAPERS_TABLE)
       .select('*', { count: 'exact' });
 
     if (deviceFormat === 'desktop') {
-      query = query.neq('category', 'Mobile');
-      if (useStrictDeviceCols) {
+      if (!disabledCols.has('category')) {
+        // Include rows where category IS NULL so older uploads without a category are never hidden
+        query = query.or('category.is.null,category.neq.Mobile');
+      }
+      if (!disabledCols.has('is_mobile')) {
         query = query.or('is_mobile.is.null,is_mobile.eq.false');
       }
+      if (!disabledCols.has('device_format')) {
+        query = query.or('device_format.is.null,device_format.neq.mobile');
+      }
     } else if (deviceFormat === 'mobile') {
-      if (useStrictDeviceCols) {
-        query = query.or('is_mobile.eq.true,device_format.eq.mobile,aspect_ratio.eq.9:16,category.eq.Mobile');
-      } else {
-        query = query.eq('category', 'Mobile');
+      const mobileOrParts: string[] = [];
+      if (!disabledCols.has('is_mobile')) mobileOrParts.push('is_mobile.eq.true');
+      if (!disabledCols.has('device_format')) mobileOrParts.push('device_format.eq.mobile');
+      if (!disabledCols.has('aspect_ratio')) mobileOrParts.push('aspect_ratio.eq.9:16');
+      if (!disabledCols.has('category')) mobileOrParts.push('category.eq.Mobile');
+      if (mobileOrParts.length > 0) {
+        query = query.or(mobileOrParts.join(','));
       }
     }
 
     if (category === 'Live') {
-      query = query.eq('is_live', true);
+      if (!disabledCols.has('is_live')) {
+        query = query.eq('is_live', true);
+      }
     } else if (category && category !== 'All' && category !== 'Blog' && category !== 'MobileLive') {
-      query = query.eq('category', category);
+      if (!disabledCols.has('category')) {
+        query = query.eq('category', category);
+      }
     }
 
     if (search && searchMode !== 'none') {
       const pattern = `%${search}%`;
       if (searchMode === 'jsonb_and_ar') {
-        query = query.or(
-          `title->>en.ilike.${pattern},title->>ar.ilike.${pattern},title_ar.ilike.${pattern},category.ilike.${pattern},slug.ilike.${pattern}`
-        );
+        const searchParts = [
+          `title->>en.ilike.${pattern}`,
+          `title->>ar.ilike.${pattern}`,
+        ];
+        if (!disabledCols.has('title_ar')) searchParts.push(`title_ar.ilike.${pattern}`);
+        if (!disabledCols.has('category')) searchParts.push(`category.ilike.${pattern}`);
+        if (!disabledCols.has('slug')) searchParts.push(`slug.ilike.${pattern}`);
+        query = query.or(searchParts.join(','));
       } else {
-        query = query.or(`title.ilike.${pattern},category.ilike.${pattern},slug.ilike.${pattern}`);
+        const textSearchParts = [`title.ilike.${pattern}`];
+        if (!disabledCols.has('category')) textSearchParts.push(`category.ilike.${pattern}`);
+        if (!disabledCols.has('slug')) textSearchParts.push(`slug.ilike.${pattern}`);
+        query = query.or(textSearchParts.join(','));
       }
     }
 
-    if (sortBy === 'popular') {
-      query = query.order('downloads', { ascending: false }).order('created_at', { ascending: false });
-    } else if (sortBy === 'favorites') {
-      query = query.order('favorites', { ascending: false }).order('created_at', { ascending: false });
-    } else {
+    if (sortBy === 'popular' && !disabledCols.has('downloads')) {
+      query = query.order('downloads', { ascending: false, nullsFirst: false });
+      if (!disabledCols.has('created_at')) {
+        query = query.order('created_at', { ascending: false });
+      }
+    } else if (sortBy === 'favorites' && !disabledCols.has('favorites')) {
+      query = query.order('favorites', { ascending: false, nullsFirst: false });
+      if (!disabledCols.has('created_at')) {
+        query = query.order('created_at', { ascending: false });
+      }
+    } else if (!disabledCols.has('created_at')) {
       query = query.order('created_at', { ascending: false });
     }
 
@@ -686,24 +759,60 @@ export async function fetchWallpapersBatchFromSupabase(
   };
 
   try {
-    let result = await runQuery(true, search ? 'jsonb_and_ar' : 'none');
+    const disabledCols = new Set<string>();
+    let searchMode: 'jsonb_and_ar' | 'text_only' | 'none' = search ? 'jsonb_and_ar' : 'none';
+    let result = await runQuery(disabledCols, searchMode);
 
-    // Gracefully adapt if legacy schema lacks is_mobile/title_ar or uses TEXT title instead of JSONB
-    if (result.error) {
+    // Self-healing retry loop: adapts cleanly if legacy schema lacks any optional column or uses TEXT title
+    for (let attempt = 0; attempt < 8 && result.error; attempt++) {
       const msg = result.error.message || '';
       const missingCol = extractMissingColumnName(msg);
-      const isOperatorErr = /operator does not exist|cannot extract|jsonb/i.test(msg);
+      const isOperatorErr = /operator does not exist|cannot extract|jsonb|syntax error/i.test(msg);
 
-      if (missingCol || isOperatorErr) {
-        const retrySearchMode = search ? (isOperatorErr || missingCol === 'title_ar' ? 'text_only' : 'jsonb_and_ar') : 'none';
-        const useDeviceCols = missingCol !== 'is_mobile' && missingCol !== 'device_format' && missingCol !== 'aspect_ratio';
-        result = await runQuery(useDeviceCols, retrySearchMode);
+      let changed = false;
+      if (missingCol && !disabledCols.has(missingCol)) {
+        disabledCols.add(missingCol);
+        changed = true;
+      }
 
-        // Final safe retry with minimal filter if search still conflicts with column types
-        if (result.error && search) {
-          result = await runQuery(false, 'none');
+      if (isOperatorErr) {
+        if (searchMode === 'jsonb_and_ar') {
+          searchMode = 'text_only';
+          changed = true;
+        } else if (searchMode === 'text_only') {
+          searchMode = 'none';
+          changed = true;
         }
       }
+
+      if (!changed) {
+        // Progressive fallback: drop optional device/order filters if an unrecognized schema error occurs
+        if (!disabledCols.has('is_mobile')) {
+          disabledCols.add('is_mobile');
+          disabledCols.add('device_format');
+          disabledCols.add('aspect_ratio');
+          changed = true;
+        } else if (!disabledCols.has('downloads') || !disabledCols.has('favorites')) {
+          disabledCols.add('downloads');
+          disabledCols.add('favorites');
+          changed = true;
+        } else if (searchMode !== 'none') {
+          searchMode = 'none';
+          changed = true;
+        } else {
+          break;
+        }
+      }
+
+      result = await runQuery(disabledCols, searchMode);
+    }
+
+    // Final bare fallback if strict filters failed on a minimal table schema
+    if (result.error) {
+      result = await supabase!
+        .from(WALLPAPERS_TABLE)
+        .select('*', { count: 'exact' })
+        .range(from, to);
     }
 
     if (result.error) {
@@ -742,6 +851,69 @@ export async function fetchWallpapersBatchFromSupabase(
       limit,
       hasMore: false,
       error: err?.message || 'Network error while fetching wallpapers from Supabase.',
+      configured: true,
+    };
+  }
+}
+
+/**
+ * Fetches ALL wallpapers from Supabase public.wallpapers in safe chunks for the Admin Dashboard.
+ */
+export async function fetchAllWallpapersForAdmin(maxRows: number = 4000): Promise<FetchWallpapersResult> {
+  if (!supabase || !isSupabaseConfigured) {
+    return {
+      wallpapers: [],
+      error: supabaseConfigError || 'Supabase is not configured.',
+      configured: false,
+    };
+  }
+
+  const chunkSize = 500;
+  const collected: Wallpaper[] = [];
+  let orderByCreated = true;
+
+  try {
+    for (let from = 0; from < maxRows; from += chunkSize) {
+      const to = from + chunkSize - 1;
+      let query = supabase.from(WALLPAPERS_TABLE).select('*');
+      if (orderByCreated) {
+        query = query.order('created_at', { ascending: false });
+      }
+      let res = await query.range(from, to);
+
+      if (res.error && orderByCreated && extractMissingColumnName(res.error.message || '') === 'created_at') {
+        orderByCreated = false;
+        res = await supabase.from(WALLPAPERS_TABLE).select('*').range(from, to);
+      }
+
+      if (res.error) {
+        return {
+          wallpapers: collected,
+          error: res.error.message || 'Failed to fetch wallpapers from Supabase.',
+          configured: true,
+        };
+      }
+
+      const rows = Array.isArray(res.data) ? res.data : [];
+      for (const row of rows) {
+        const mapped = mapRowToWallpaper(row);
+        if (mapped) collected.push(mapped);
+      }
+
+      if (rows.length < chunkSize) {
+        break;
+      }
+    }
+
+    return {
+      wallpapers: collected,
+      error: null,
+      configured: true,
+    };
+  } catch (err: any) {
+    return {
+      wallpapers: collected,
+      error: err?.message || 'Unexpected error fetching wallpapers from Supabase.',
       configured: true,
     };
   }

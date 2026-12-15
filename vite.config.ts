@@ -2,14 +2,33 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  const fallbackUrl =
+    !env.VITE_SUPABASE_URL && env.SUPABASE_URL ? env.SUPABASE_URL.trim() : '';
+  const fallbackKey =
+    !env.VITE_SUPABASE_ANON_KEY &&
+    env.SUPABASE_ANON_KEY &&
+    !env.SUPABASE_ANON_KEY.trim().startsWith('sb_secret_')
+      ? env.SUPABASE_ANON_KEY.trim()
+      : '';
+
+  const define: Record<string, string> = {};
+  if (fallbackUrl) {
+    define['import.meta.env.VITE_SUPABASE_URL'] = JSON.stringify(fallbackUrl);
+  }
+  if (fallbackAnonKeySafe(fallbackKey)) {
+    define['import.meta.env.VITE_SUPABASE_ANON_KEY'] = JSON.stringify(fallbackKey);
+  }
+
   return {
     plugins: [react(), tailwindcss()],
+    define,
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
@@ -24,3 +43,7 @@ export default defineConfig(() => {
     },
   };
 });
+
+function fallbackAnonKeySafe(val: string): boolean {
+  return Boolean(val && !val.startsWith('sb_secret_'));
+}

@@ -6,6 +6,8 @@ export const WALLPAPERS_BUCKET = 'wallpapers';
 interface RuntimeEnvShape {
   VITE_SUPABASE_URL?: string;
   VITE_SUPABASE_ANON_KEY?: string;
+  SUPABASE_URL?: string;
+  SUPABASE_ANON_KEY?: string;
 }
 
 declare global {
@@ -68,7 +70,10 @@ function readStaticViteUrl(): { raw: string; source: SupabaseEnvSource } {
     // ignore
   }
   try {
-    const winVal = typeof window !== 'undefined' ? window.__DESKSPACE_ENV__?.VITE_SUPABASE_URL : undefined;
+    const winVal =
+      typeof window !== 'undefined'
+        ? window.__DESKSPACE_ENV__?.VITE_SUPABASE_URL || window.__DESKSPACE_ENV__?.SUPABASE_URL
+        : undefined;
     if (sanitizeEnvValue(winVal)) {
       return { raw: String(winVal), source: 'window.__DESKSPACE_ENV__' };
     }
@@ -77,7 +82,7 @@ function readStaticViteUrl(): { raw: string; source: SupabaseEnvSource } {
   }
   try {
     const procEnv = (globalThis as any)?.process?.env;
-    const procVal = procEnv?.VITE_SUPABASE_URL;
+    const procVal = procEnv?.VITE_SUPABASE_URL || procEnv?.SUPABASE_URL;
     if (sanitizeEnvValue(procVal)) {
       return { raw: String(procVal), source: 'process.env' };
     }
@@ -98,7 +103,10 @@ function readStaticViteAnonKey(): { raw: string; source: SupabaseEnvSource } {
     // ignore
   }
   try {
-    const winVal = typeof window !== 'undefined' ? window.__DESKSPACE_ENV__?.VITE_SUPABASE_ANON_KEY : undefined;
+    const winVal =
+      typeof window !== 'undefined'
+        ? window.__DESKSPACE_ENV__?.VITE_SUPABASE_ANON_KEY || window.__DESKSPACE_ENV__?.SUPABASE_ANON_KEY
+        : undefined;
     if (sanitizeEnvValue(winVal)) {
       return { raw: String(winVal), source: 'window.__DESKSPACE_ENV__' };
     }
@@ -107,7 +115,7 @@ function readStaticViteAnonKey(): { raw: string; source: SupabaseEnvSource } {
   }
   try {
     const procEnv = (globalThis as any)?.process?.env;
-    const procVal = procEnv?.VITE_SUPABASE_ANON_KEY;
+    const procVal = procEnv?.VITE_SUPABASE_ANON_KEY || procEnv?.SUPABASE_ANON_KEY;
     if (sanitizeEnvValue(procVal)) {
       return { raw: String(procVal), source: 'process.env' };
     }
