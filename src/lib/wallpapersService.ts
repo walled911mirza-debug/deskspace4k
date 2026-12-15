@@ -857,9 +857,9 @@ export async function fetchWallpapersBatchFromSupabase(
 }
 
 /**
- * Fetches ALL wallpapers from Supabase public.wallpapers in safe chunks for the Admin Dashboard.
+ * Fetches ALL wallpapers from Supabase public.wallpapers without pagination limits or filters for the Admin Dashboard.
  */
-export async function fetchAllWallpapersForAdmin(maxRows: number = 4000): Promise<FetchWallpapersResult> {
+export async function fetchAllWallpapersForAdmin(): Promise<FetchWallpapersResult> {
   if (!supabase || !isSupabaseConfigured) {
     return {
       wallpapers: [],
@@ -870,12 +870,14 @@ export async function fetchAllWallpapersForAdmin(maxRows: number = 4000): Promis
 
   const chunkSize = 500;
   const collected: Wallpaper[] = [];
+  const seenIds = new Set<string>();
   let orderByCreated = true;
+  let from = 0;
 
   try {
-    for (let from = 0; from < maxRows; from += chunkSize) {
+    while (true) {
       const to = from + chunkSize - 1;
-      let query = supabase.from(WALLPAPERS_TABLE).select('*');
+      let query = supabase.from(WALLPAPERS_TABLE).select('*', { count: 'exact' });
       if (orderByCreated) {
         query = query.order('created_at', { ascending: false });
       }
@@ -883,7 +885,7 @@ export async function fetchAllWallpapersForAdmin(maxRows: number = 4000): Promis
 
       if (res.error && orderByCreated && extractMissingColumnName(res.error.message || '') === 'created_at') {
         orderByCreated = false;
-        res = await supabase.from(WALLPAPERS_TABLE).select('*').range(from, to);
+        res = await supabase.from(WALLPAPERS_TABLE).select('*', { count: 'exact' }).range(from, to);
       }
 
       if (res.error) {
@@ -895,12 +897,26 @@ export async function fetchAllWallpapersForAdmin(maxRows: number = 4000): Promis
       }
 
       const rows = Array.isArray(res.data) ? res.data : [];
-      for (const row of rows) {
-        const mapped = mapRowToWallpaper(row);
-        if (mapped) collected.push(mapped);
+      if (rows.length === 0) {
+        break;
       }
 
-      if (rows.length < chunkSize) {
+      let addedInChunk = 0;
+      for (const row of rows) {
+        const mapped = mapRowToWallpaper(row);
+        if (mapped && !seenIds.has(mapped.id)) {
+          seenIds.add(mapped.id);
+          collected.push(mapped);
+          addedInChunk++;
+        }
+      }
+
+      from += rows.length;
+
+      if (typeof res.count === 'number' && from >= res.count) {
+        break;
+      }
+      if (addedInChunk === 0) {
         break;
       }
     }

@@ -536,6 +536,8 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
 }) => {
   const supabaseStatus = getSupabaseStatus();
   const [isCloudSyncing, setIsCloudSyncing] = useState<boolean>(false);
+  const [isLoadingAdminCloud, setIsLoadingAdminCloud] = useState<boolean>(false);
+  const [adminCloudError, setAdminCloudError] = useState<string | null>(null);
   const [adminCloudWallpapers, setAdminCloudWallpapers] = useState<Wallpaper[] | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [passwordInput, setPasswordInput] = useState<string>('');
@@ -564,6 +566,14 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
   // Session memory hygiene: clean up all temporary object URLs, abort active compressions, and terminate background AI worker on unmount
   useEffect(() => {
     return () => {
+      if (manualVideoAbortRef.current) {
+        try {
+          manualVideoAbortRef.current.abort();
+        } catch {
+          // ignore
+        }
+        manualVideoAbortRef.current = null;
+      }
       compressionAbortMapRef.current.forEach((ctrl) => {
         try {
           ctrl.abort();
@@ -577,36 +587,39 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
     };
   }, []);
 
-  // Log clear Supabase configuration diagnostics and hydrate full Supabase inventory when Admin opens
+  const loadAllAdminCloudWallpapers = React.useCallback(async () => {
+    if (!supabaseStatus.configured) return;
+    setIsLoadingAdminCloud(true);
+    setAdminCloudError(null);
+    try {
+      const res = await fetchAllWallpapersForAdmin();
+      if (res.configured && !res.error) {
+        setAdminCloudWallpapers(res.wallpapers);
+      } else if (res.error) {
+        setAdminCloudError(res.error);
+      }
+    } catch (err: any) {
+      setAdminCloudError(err?.message || 'Failed to fetch wallpapers from Supabase.');
+    } finally {
+      setIsLoadingAdminCloud(false);
+    }
+  }, [supabaseStatus.configured]);
+
+  // Log clear Supabase configuration diagnostics and hydrate full Supabase inventory when Admin opens or switches to Manage
   useEffect(() => {
     if (!isOpen) return;
     logSupabaseDiagnostics(isAuthenticated ? 'admin-authenticated' : 'admin');
     if (isAuthenticated && supabaseStatus.configured) {
-      let active = true;
-      fetchAllWallpapersForAdmin()
-        .then((res) => {
-          if (active && res.configured && !res.error) {
-            setAdminCloudWallpapers(res.wallpapers);
-          }
-        })
-        .catch(() => {});
-      return () => {
-        active = false;
-      };
+      void loadAllAdminCloudWallpapers();
     }
-  }, [isOpen, isAuthenticated, supabaseStatus.configured]);
+  }, [isOpen, isAuthenticated, supabaseStatus.configured, loadAllAdminCloudWallpapers]);
 
   const effectiveAdminWallpapers = React.useMemo(() => {
-    if (!adminCloudWallpapers) return wallpapers;
-    const byId = new Map<string, Wallpaper>();
-    adminCloudWallpapers.forEach((w) => {
-      if (w?.id) byId.set(w.id, w);
-    });
-    wallpapers.forEach((w) => {
-      if (w?.id) byId.set(w.id, w);
-    });
-    return Array.from(byId.values());
-  }, [adminCloudWallpapers, wallpapers]);
+    if (supabaseStatus.configured && adminCloudWallpapers !== null) {
+      return adminCloudWallpapers;
+    }
+    return wallpapers;
+  }, [adminCloudWallpapers, wallpapers, supabaseStatus.configured]);
 
   // ==========================================
   // 1. Manual Upload Form State
@@ -621,6 +634,9 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
   const [manualVideoFile, setManualVideoFile] = useState<File | null>(null);
   const [manualVideoPreview, setManualVideoPreview] = useState<string | null>(null);
   const [manualVideoPoster, setManualVideoPoster] = useState<string | null>(null);
+  const [manualVideoCompressing, setManualVideoCompressing] = useState<boolean>(false);
+  const [manualVideoCompressionProgress, setManualVideoCompressionProgress] = useState<number>(0);
+  const [manualVideoCompressionNote, setManualVideoCompressionNote] = useState<string | null>(null);
   const [isVideoMuted, setIsVideoMuted] = useState<boolean>(true);
   const [isVideoPlaying, setIsVideoPlaying] = useState<boolean>(true);
 
@@ -641,6 +657,8 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
   const manualImageInputRef = useRef<HTMLInputElement>(null);
   const manualVideoInputRef = useRef<HTMLInputElement>(null);
   const manualVideoPlayerRef = useRef<HTMLVideoElement>(null);
+  const manualVideoAbortRef = useRef<AbortController | null>(null);
+  const manualVideoSkippedRef = useRef<boolean>(false);
 
   // ==========================================
   // 2. Bulk Upload State (File Drop + JSON/CSV Import)
@@ -691,8 +709,6 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
   // ==========================================
   // 3. Wallpaper Management State
   // ==========================================
-  const [searchTerm, setSearchTerm] = useState<string>('');
-  const [filterCategory, setFilterCategory] = useState<string>('All');
   const [editingWallpaper, setEditingWallpaper] = useState<Wallpaper | null>(null);
   const [editTitleEn, setEditTitleEn] = useState<string>('');
   const [editTitleAr, setEditTitleAr] = useState<string>('');
@@ -925,14 +941,10 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
       setTimeout(() => setMasterSaveToast(null), 4500);
       return;
     }
-    if (!onRefreshFromCloud) return;
     setIsCloudSyncing(true);
     try {
-      await onRefreshFromCloud();
-      const allRes = await fetchAllWallpapersForAdmin();
-      if (allRes.configured && !allRes.error) {
-        setAdminCloudWallpapers(allRes.wallpapers);
-      }
+      await onRefreshFromCloud?.();
+      await loadAllAdminCloudWallpapers();
       setMasterSaveToast(
         lang === 'ar'
           ? 'تمت مزامنة البيانات مع Supabase بنجاح!'
@@ -1278,8 +1290,29 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
     setManualNotice(null);
   };
 
+  const handleSkipManualVideoCompression = () => {
+    manualVideoSkippedRef.current = true;
+    if (manualVideoAbortRef.current) {
+      try {
+        manualVideoAbortRef.current.abort();
+      } catch {
+        // ignore
+      }
+      manualVideoAbortRef.current = null;
+    }
+    setManualVideoCompressing(false);
+    setManualVideoCompressionProgress(100);
+    if (manualVideoFile) {
+      setManualVideoCompressionNote(
+        lang === 'ar'
+          ? `تم تخطي الضغط · الملف الأصلي (${formatBytesMB(manualVideoFile.size)})`
+          : `Compression skipped · Original (${formatBytesMB(manualVideoFile.size)})`
+      );
+    }
+  };
+
   const handleManualVideoSelect = async (file: File) => {
-    if (!file.type.startsWith('video/') && !/\.(mp4|webm|mov|mkv)$/i.test(file.name)) {
+    if (!file.type.startsWith('video/') && !/\.(mp4|webm|mov|mkv|m4v)$/i.test(file.name)) {
       setManualNotice({
         type: 'error',
         message: lang === 'ar' ? 'يرجى اختيار ملف فيديو متحرك صالح (MP4, WEBM, MOV)' : 'Please select a valid video file (MP4, WEBM, MOV)',
@@ -1287,39 +1320,28 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
       return;
     }
 
-    if (file.size > MAX_DIRECT_UPLOAD_BYTES) {
-      setManualNotice({
-        type: 'error',
-        message:
-          lang === 'ar'
-            ? `حجم الفيديو (${(file.size / (1024 * 1024)).toFixed(1)} MB) يتجاوز حد الرفع المباشر 50MB. استخدم حقول روابط preview_url و full_url بالأسفل.`
-            : `Video size (${(file.size / (1024 * 1024)).toFixed(1)} MB) exceeds the 50MB direct upload limit. Paste preview_url and full_url CDN links below instead.`,
-      });
-      return;
+    if (manualVideoAbortRef.current) {
+      try {
+        manualVideoAbortRef.current.abort();
+      } catch {
+        // ignore
+      }
+      manualVideoAbortRef.current = null;
+    }
+    manualVideoSkippedRef.current = false;
+
+    if (manualVideoPreview) {
+      revokeBlobUrl(manualVideoPreview);
     }
 
     setManualVideoFile(file);
-    setManualFileSize(`${(file.size / (1024 * 1024)).toFixed(1)} MB`);
-    const objectUrl = registerBlobUrl(URL.createObjectURL(file));
-    setManualVideoPreview(objectUrl);
+    setManualFileSize(formatBytesMB(file.size));
+    const initialObjectUrl = registerBlobUrl(URL.createObjectURL(file));
+    setManualVideoPreview(initialObjectUrl);
     setManualIsLive(true);
+    setManualNotice(null);
 
-    // Extract poster frame from video
-    try {
-      const poster = await extractVideoPoster(file);
-      if (poster) {
-        setManualVideoPoster(poster);
-        // If no static image uploaded yet, poster acts as static preview & thumbnail
-        if (!manualImagePreview) {
-          setManualImagePreview(poster);
-          setManualImageThumbnail(poster);
-        }
-      }
-    } catch {
-      // fallback
-    }
-
-    // Auto-fill title if empty and detect resolution
+    // Auto-fill title if empty and detect resolution immediately
     if (!manualTitleEn) {
       const cleanName = cleanWallpaperTitle(file.name);
       setManualTitleEn(cleanName);
@@ -1331,7 +1353,116 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
     if (detectedResVid) {
       setManualResolution(detectedResVid);
     }
-    setManualNotice(null);
+
+    // Extract initial poster frame from source video
+    try {
+      const poster = await extractVideoPoster(file);
+      if (poster) {
+        setManualVideoPoster(poster);
+        if (!manualImagePreview) {
+          setManualImagePreview(poster);
+          setManualImageThumbnail(poster);
+        }
+      }
+    } catch {
+      // fallback
+    }
+
+    // Automatically compress video in browser using ffmpeg.wasm and convert output to Blob/File
+    const controller = new AbortController();
+    manualVideoAbortRef.current = controller;
+    setManualVideoCompressing(true);
+    setManualVideoCompressionProgress(2);
+    setManualVideoCompressionNote(
+      lang === 'ar'
+        ? `جاري ضغط الفيديو بواسطة FFmpeg.wasm (${formatBytesMB(file.size)})...`
+        : `Compressing video with FFmpeg.wasm (${formatBytesMB(file.size)})...`
+    );
+
+    try {
+      const compressedResult = await compressVideoForWallpaper(file, {
+        maxSizeBytes: MAX_DIRECT_UPLOAD_BYTES,
+        skipIfUnderThreshold: false,
+        maxDimension: 1920,
+        signal: controller.signal,
+        onProgress: ({ percent, stage }) => {
+          if (controller.signal.aborted || manualVideoSkippedRef.current) return;
+          setManualVideoCompressionProgress(percent);
+          if (stage === 'loading_ffmpeg') {
+            setManualVideoCompressionNote(
+              lang === 'ar' ? 'جاري تحميل محرك FFmpeg.wasm...' : 'Loading FFmpeg.wasm encoder...'
+            );
+          } else {
+            setManualVideoCompressionNote(
+              lang === 'ar'
+                ? `جاري ضغط الفيديو (${percent}%)...`
+                : `Compressing video (${percent}%)...`
+            );
+          }
+        },
+      });
+
+      if (controller.signal.aborted || manualVideoSkippedRef.current) {
+        return;
+      }
+
+      const compressedFile = compressedResult.file;
+      const compressedObjectUrl = registerBlobUrl(URL.createObjectURL(compressedResult.blob));
+      revokeBlobUrl(initialObjectUrl);
+
+      setManualVideoFile(compressedFile);
+      setManualVideoPreview(compressedObjectUrl);
+      setManualFileSize(formatBytesMB(compressedResult.compressedSizeBytes));
+
+      if (compressedResult.width > 0 && compressedResult.height > 0 && !manualResolution) {
+        setManualResolution(`${compressedResult.width}×${compressedResult.height}`);
+      }
+
+      try {
+        const compressedPoster = await extractVideoPoster(compressedFile);
+        if (compressedPoster) {
+          setManualVideoPoster(compressedPoster);
+          if (!manualImageFile) {
+            setManualImagePreview(compressedPoster);
+            setManualImageThumbnail(compressedPoster);
+          }
+        }
+      } catch {
+        // keep initial poster
+      }
+
+      const origMb = formatBytesMB(compressedResult.originalSizeBytes);
+      const nextMb = formatBytesMB(compressedResult.compressedSizeBytes);
+      setManualVideoCompressionProgress(100);
+      setManualVideoCompressionNote(
+        compressedResult.wasCompressed
+          ? `${origMb} → ${nextMb} (-${compressedResult.compressionRatioPercent}%) · FFmpeg.wasm Blob`
+          : `${nextMb} · Ready`
+      );
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || controller.signal.aborted || manualVideoSkippedRef.current) {
+        return;
+      }
+      setManualVideoCompressionNote(
+        lang === 'ar'
+          ? `تعذر الضغط التلقائي (${err?.message || 'خطأ'}) · سيتم استخدام الملف الأصلي`
+          : `Auto-compression fallback (${err?.message || 'error'}) · Using original file`
+      );
+      if (file.size > MAX_DIRECT_UPLOAD_BYTES) {
+        setManualNotice({
+          type: 'error',
+          message:
+            lang === 'ar'
+              ? `تعذر ضغط الفيديو الكبير (${formatBytesMB(file.size)}): ${err?.message || 'خطأ غير متوقع'}. استخدم روابط preview_url و full_url بالأسفل.`
+              : `Failed to compress large video (${formatBytesMB(file.size)}): ${err?.message || 'Unexpected error'}. You can paste preview_url / full_url CDN links below.`,
+        });
+      }
+    } finally {
+      if (manualVideoAbortRef.current === controller) {
+        manualVideoAbortRef.current = null;
+      }
+      setManualVideoCompressing(false);
+    }
   };
 
   const handleClearManualImage = () => {
@@ -1345,6 +1476,18 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
   };
 
   const handleClearManualVideo = () => {
+    if (manualVideoAbortRef.current) {
+      try {
+        manualVideoAbortRef.current.abort();
+      } catch {
+        // ignore
+      }
+      manualVideoAbortRef.current = null;
+    }
+    manualVideoSkippedRef.current = false;
+    setManualVideoCompressing(false);
+    setManualVideoCompressionProgress(0);
+    setManualVideoCompressionNote(null);
     if (manualVideoPreview) {
       revokeBlobUrl(manualVideoPreview);
     }
@@ -1401,6 +1544,17 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
   const handlePublishManualWallpaper = async (e: React.FormEvent) => {
     e.preventDefault();
 
+    if (manualVideoCompressing) {
+      setManualNotice({
+        type: 'error',
+        message:
+          lang === 'ar'
+            ? 'يرجى الانتظار حتى يكتمل ضغط الفيديو بواسطة FFmpeg.wasm أو الضغط على "تخطي الضغط".'
+            : 'Please wait for FFmpeg.wasm video compression to complete (or click Skip Compression) before publishing.',
+      });
+      return;
+    }
+
     const trimmedPreviewUrl = manualPreviewUrl.trim();
     const trimmedFullUrl = manualFullUrl.trim();
     const hasUploadedFiles = Boolean(manualImageFile || manualVideoFile);
@@ -1412,11 +1566,11 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
         message:
           manualDeviceFormat === 'mobile'
             ? (lang === 'ar'
-                ? 'يرجى رفع فيديو/صورة (أقل من 50MB) أو إدخال روابط preview_url و full_url قبل النشر.'
-                : 'Please upload media (<50MB) or enter preview_url / full_url links before publishing.')
+                ? 'يرجى رفع فيديو/صورة أو إدخال روابط preview_url و full_url قبل النشر.'
+                : 'Please upload a video/image or enter preview_url / full_url links before publishing.')
             : (lang === 'ar'
-                ? 'يرجى رفع صورة/فيديو (أقل من 50MB) أو إدخال رابط full_url و preview_url لنشر الخلفية.'
-                : 'Please upload media (<50MB) or enter preview_url / full_url links before publishing.'),
+                ? 'يرجى رفع صورة/فيديو أو إدخال رابط full_url و preview_url لنشر الخلفية.'
+                : 'Please upload an image/video or enter preview_url / full_url links before publishing.'),
       });
       return;
     }
@@ -1582,7 +1736,10 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
         return;
       }
 
-      // Update memory state in App only after Supabase confirms
+      // Update memory state in App and Admin cloud list immediately after Supabase confirms
+      setAdminCloudWallpapers((prev) =>
+        prev ? [syncRes.wallpaper, ...prev.filter((w) => w.id !== syncRes.wallpaper.id)] : [syncRes.wallpaper]
+      );
       onAddWallpapers([syncRes.wallpaper]);
 
       // Reset form
@@ -1688,6 +1845,7 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
         try {
           const result = await compressVideoForWallpaper(sourceFile, {
             maxSizeBytes: VIDEO_COMPRESSION_THRESHOLD_BYTES,
+            skipIfUnderThreshold: false,
             maxDimension: 1920,
             signal: controller.signal,
             onProgress: ({ percent }) => {
@@ -1960,7 +2118,7 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
       const previewUrl = registerBlobUrl(URL.createObjectURL(file));
       const name = cleanWallpaperTitle(file.name);
       const size = formatBytesMB(file.size);
-      const needsCompression = isVideo && file.size > VIDEO_COMPRESSION_THRESHOLD_BYTES;
+      const needsCompression = isVideo;
 
       if (needsCompression) {
         hasVideosNeedingCompression = true;
@@ -1979,7 +2137,7 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
         compressionStatus: 'checking',
         compressionProgress: needsCompression ? 0 : 100,
         compressionNote:
-          lang === 'ar' ? 'جاري فحص حجم الملف...' : 'Checking file size...',
+          lang === 'ar' ? 'جاري فحص الملف...' : 'Checking file...',
         uploadState: 'idle',
       };
       newItems.push(item);
@@ -2006,7 +2164,7 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
 
     setQueuedFiles((prev) => [...prev, ...newItems]);
 
-    // Step 1 -> Step 2 transition: check each file size and either route straight to upload-ready or queue compression
+    // Queue all video files for automatic ffmpeg.wasm compression; static images go straight to ready
     setTimeout(() => {
       setQueuedFiles((prev) =>
         prev.map((q) => {
@@ -2014,18 +2172,15 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
           if (!match || q.compressionStatus !== 'checking') return q;
           if (skippedCompressionIdsRef.current.has(q.id)) return q;
 
-          const needsCompression =
-            Boolean(q.isVideo) && q.originalSizeBytes > VIDEO_COMPRESSION_THRESHOLD_BYTES;
-
-          if (needsCompression) {
+          if (q.isVideo) {
             return {
               ...q,
               compressionStatus: 'queued_compression',
               compressionProgress: 0,
               compressionNote:
                 lang === 'ar'
-                  ? `الحجم ${formatBytesMB(q.originalSizeBytes)} > 50MB · في انتظار الضغط`
-                  : `${formatBytesMB(q.originalSizeBytes)} > 50MB · Queued for compression`,
+                  ? `${formatBytesMB(q.originalSizeBytes)} · في انتظار الضغط التلقائي (FFmpeg.wasm)`
+                  : `${formatBytesMB(q.originalSizeBytes)} · Queued for FFmpeg.wasm`,
             };
           }
 
@@ -2035,8 +2190,8 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
             compressionProgress: 100,
             compressionNote:
               lang === 'ar'
-                ? `${formatBytesMB(q.originalSizeBytes)} ≤ 50MB · جاهز للرفع المباشر`
-                : `${formatBytesMB(q.originalSizeBytes)} ≤ 50MB · Ready (no compression needed)`,
+                ? `${formatBytesMB(q.originalSizeBytes)} · صورة جاهزة للرفع`
+                : `${formatBytesMB(q.originalSizeBytes)} · Image ready`,
           };
         })
       );
@@ -2046,7 +2201,7 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
           void runSequentialCompressionQueue();
         }, 40);
       }
-    }, 120);
+    }, 100);
   };
 
   // ==========================================
@@ -2127,10 +2282,17 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
       );
 
       if (res.importedWallpapers.length > 0) {
+        const importedIds = new Set(res.importedWallpapers.map((w) => w.id));
+        setAdminCloudWallpapers((prev) =>
+          prev
+            ? [...res.importedWallpapers, ...prev.filter((w) => !importedIds.has(w.id))]
+            : res.importedWallpapers
+        );
         onAddWallpapers(res.importedWallpapers);
         if (onRefreshFromCloud) {
           Promise.resolve(onRefreshFromCloud()).catch(() => {});
         }
+        void loadAllAdminCloudWallpapers();
       }
 
       const validationSkipped = parsed.errors.length;
@@ -2320,6 +2482,12 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
       }
 
       if (publishedWallpapers.length > 0) {
+        const publishedIds = new Set(publishedWallpapers.map((p) => p.id));
+        setAdminCloudWallpapers((prev) =>
+          prev
+            ? [...publishedWallpapers, ...prev.filter((w) => !publishedIds.has(w.id))]
+            : publishedWallpapers
+        );
         onAddWallpapers(publishedWallpapers);
       }
 
@@ -2693,18 +2861,7 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
     }
   };
 
-  // Filtered wallpapers for Manage Tab
-  const filteredWallpapers = effectiveAdminWallpapers.filter((wp) => {
-    const q = searchTerm.toLowerCase().trim();
-    const safeTags = Array.isArray(wp.tags) ? wp.tags : [];
-    const matchesQuery =
-      !q ||
-      String(wp.title?.en || '').toLowerCase().includes(q) ||
-      String(wp.title?.ar || '').toLowerCase().includes(q) ||
-      safeTags.some((t) => String(t || '').toLowerCase().includes(q));
-    const matchesCat = filterCategory === 'All' || wp.category === filterCategory;
-    return matchesQuery && matchesCat;
-  });
+  // Manage Tab always displays ALL uploaded wallpapers without pagination or filters
 
   // ==========================================
   // Blog / Articles Management Actions
@@ -3363,54 +3520,88 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
                           </div>
 
                           {manualVideoPreview ? (
-                            <div className="relative rounded-2xl overflow-hidden bg-black/60 border border-fuchsia-500/40 aspect-[9/16] max-h-[380px] w-full mx-auto flex items-center justify-center group shadow-xl">
-                              <video
-                                ref={manualVideoPlayerRef}
-                                src={manualVideoPreview}
-                                autoPlay
-                                loop
-                                muted={isVideoMuted}
-                                playsInline
-                                className="w-full h-full object-cover"
-                              />
-                              {/* Controls Overlay */}
-                              <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-between p-3">
-                                <div className="flex items-center gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (manualVideoPlayerRef.current) {
-                                        if (isVideoPlaying) {
-                                          manualVideoPlayerRef.current.pause();
-                                          setIsVideoPlaying(false);
-                                        } else {
-                                          manualVideoPlayerRef.current.play();
-                                          setIsVideoPlaying(true);
+                            <div className="space-y-2.5">
+                              <div className="relative rounded-2xl overflow-hidden bg-black/60 border border-fuchsia-500/40 aspect-[9/16] max-h-[380px] w-full mx-auto flex items-center justify-center group shadow-xl">
+                                <video
+                                  ref={manualVideoPlayerRef}
+                                  src={manualVideoPreview}
+                                  autoPlay
+                                  loop
+                                  muted={isVideoMuted}
+                                  playsInline
+                                  className="w-full h-full object-cover"
+                                />
+                                {/* Controls Overlay */}
+                                <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-between p-3">
+                                  <div className="flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (manualVideoPlayerRef.current) {
+                                          if (isVideoPlaying) {
+                                            manualVideoPlayerRef.current.pause();
+                                            setIsVideoPlaying(false);
+                                          } else {
+                                            manualVideoPlayerRef.current.play();
+                                            setIsVideoPlaying(true);
+                                          }
                                         }
-                                      }
-                                    }}
-                                    className="p-1.5 rounded-lg bg-black/70 hover:bg-black text-white"
-                                  >
-                                    {isVideoPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                                  </button>
+                                      }}
+                                      className="p-1.5 rounded-lg bg-black/70 hover:bg-black text-white"
+                                    >
+                                      {isVideoPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setIsVideoMuted(!isVideoMuted)}
+                                      className="p-1.5 rounded-lg bg-black/70 hover:bg-black text-white"
+                                    >
+                                      {isVideoMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                                    </button>
+                                  </div>
+
                                   <button
                                     type="button"
-                                    onClick={() => setIsVideoMuted(!isVideoMuted)}
-                                    className="p-1.5 rounded-lg bg-black/70 hover:bg-black text-white"
+                                    onClick={handleClearManualVideo}
+                                    className="px-3 py-1.5 rounded-lg bg-red-500/80 hover:bg-red-500 text-white text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
                                   >
-                                    {isVideoMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>{lang === 'ar' ? 'إزالة' : 'Remove'}</span>
                                   </button>
                                 </div>
-
-                                <button
-                                  type="button"
-                                  onClick={handleClearManualVideo}
-                                  className="px-3 py-1.5 rounded-lg bg-red-500/80 hover:bg-red-500 text-white text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                  <span>{lang === 'ar' ? 'إزالة' : 'Remove'}</span>
-                                </button>
                               </div>
+
+                              {(manualVideoCompressing || manualVideoCompressionNote) && (
+                                <div className="p-2.5 rounded-xl bg-[#0C0D14] border border-fuchsia-500/30 space-y-1.5">
+                                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                                    <span className="font-bold text-fuchsia-300 flex items-center gap-1.5 truncate">
+                                      {manualVideoCompressing ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                                      ) : (
+                                        <Gauge className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                      )}
+                                      <span className="truncate">{manualVideoCompressionNote}</span>
+                                    </span>
+                                    {manualVideoCompressing && (
+                                      <button
+                                        type="button"
+                                        onClick={handleSkipManualVideoCompression}
+                                        className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-[10px] font-bold shrink-0 cursor-pointer"
+                                      >
+                                        {lang === 'ar' ? 'تخطي' : 'Skip'}
+                                      </button>
+                                    )}
+                                  </div>
+                                  {manualVideoCompressing && (
+                                    <div className="w-full h-1.5 rounded-full bg-black overflow-hidden">
+                                      <div
+                                        className="h-full bg-gradient-to-r from-fuchsia-500 to-cyan-400 transition-all duration-200"
+                                        style={{ width: `${manualVideoCompressionProgress}%` }}
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           ) : (
                             <div
@@ -3430,7 +3621,9 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
                                   {lang === 'ar' ? 'اسحب فيديو الهاتف الرأسي هنا' : 'Drag & drop vertical mobile video'}
                                 </div>
                                 <div className="text-[10px] text-fuchsia-300/80 mt-1">
-                                  9:16 Portrait · MP4 / WEBM (60 FPS)
+                                  {lang === 'ar'
+                                    ? 'MP4 / WEBM / MOV · ضغط تلقائي عبر FFmpeg.wasm'
+                                    : 'MP4 / WEBM / MOV · Auto-compressed with FFmpeg.wasm'}
                                 </div>
                               </div>
                             </div>
@@ -3630,54 +3823,88 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
                           </div>
 
                           {manualVideoPreview ? (
-                            <div className="relative rounded-xl overflow-hidden bg-black/60 border border-rose-500/40 aspect-video flex items-center justify-center group">
-                              <video
-                                ref={manualVideoPlayerRef}
-                                src={manualVideoPreview}
-                                autoPlay
-                                loop
-                                muted={isVideoMuted}
-                                playsInline
-                                className="w-full h-full object-cover"
-                              />
-                              {/* Controls Overlay */}
-                              <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-between p-3">
-                                <div className="flex items-center gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (manualVideoPlayerRef.current) {
-                                        if (isVideoPlaying) {
-                                          manualVideoPlayerRef.current.pause();
-                                          setIsVideoPlaying(false);
-                                        } else {
-                                          manualVideoPlayerRef.current.play();
-                                          setIsVideoPlaying(true);
+                            <div className="space-y-2.5">
+                              <div className="relative rounded-xl overflow-hidden bg-black/60 border border-rose-500/40 aspect-video flex items-center justify-center group">
+                                <video
+                                  ref={manualVideoPlayerRef}
+                                  src={manualVideoPreview}
+                                  autoPlay
+                                  loop
+                                  muted={isVideoMuted}
+                                  playsInline
+                                  className="w-full h-full object-cover"
+                                />
+                                {/* Controls Overlay */}
+                                <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-between p-3">
+                                  <div className="flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (manualVideoPlayerRef.current) {
+                                          if (isVideoPlaying) {
+                                            manualVideoPlayerRef.current.pause();
+                                            setIsVideoPlaying(false);
+                                          } else {
+                                            manualVideoPlayerRef.current.play();
+                                            setIsVideoPlaying(true);
+                                          }
                                         }
-                                      }
-                                    }}
-                                    className="p-1.5 rounded-lg bg-black/70 hover:bg-black text-white"
-                                  >
-                                    {isVideoPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                                  </button>
+                                      }}
+                                      className="p-1.5 rounded-lg bg-black/70 hover:bg-black text-white"
+                                    >
+                                      {isVideoPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setIsVideoMuted(!isVideoMuted)}
+                                      className="p-1.5 rounded-lg bg-black/70 hover:bg-black text-white"
+                                    >
+                                      {isVideoMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                                    </button>
+                                  </div>
+
                                   <button
                                     type="button"
-                                    onClick={() => setIsVideoMuted(!isVideoMuted)}
-                                    className="p-1.5 rounded-lg bg-black/70 hover:bg-black text-white"
+                                    onClick={handleClearManualVideo}
+                                    className="px-3 py-1.5 rounded-lg bg-red-500/80 hover:bg-red-500 text-white text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
                                   >
-                                    {isVideoMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>{lang === 'ar' ? 'إزالة الفيديو' : 'Remove Video'}</span>
                                   </button>
                                 </div>
-
-                                <button
-                                  type="button"
-                                  onClick={handleClearManualVideo}
-                                  className="px-3 py-1.5 rounded-lg bg-red-500/80 hover:bg-red-500 text-white text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                  <span>{lang === 'ar' ? 'إزالة الفيديو' : 'Remove Video'}</span>
-                                </button>
                               </div>
+
+                              {(manualVideoCompressing || manualVideoCompressionNote) && (
+                                <div className="p-2.5 rounded-xl bg-[#0C0D14] border border-rose-500/30 space-y-1.5">
+                                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                                    <span className="font-bold text-rose-300 flex items-center gap-1.5 truncate">
+                                      {manualVideoCompressing ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                                      ) : (
+                                        <Gauge className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                      )}
+                                      <span className="truncate">{manualVideoCompressionNote}</span>
+                                    </span>
+                                    {manualVideoCompressing && (
+                                      <button
+                                        type="button"
+                                        onClick={handleSkipManualVideoCompression}
+                                        className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-[10px] font-bold shrink-0 cursor-pointer"
+                                      >
+                                        {lang === 'ar' ? 'تخطي' : 'Skip'}
+                                      </button>
+                                    )}
+                                  </div>
+                                  {manualVideoCompressing && (
+                                    <div className="w-full h-1.5 rounded-full bg-black overflow-hidden">
+                                      <div
+                                        className="h-full bg-gradient-to-r from-rose-500 to-cyan-400 transition-all duration-200"
+                                        style={{ width: `${manualVideoCompressionProgress}%` }}
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           ) : (
                             <div
@@ -3697,7 +3924,9 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
                                   {lang === 'ar' ? 'اسحب ملف الفيديو هنا (اختياري)' : 'Drag & drop live video (optional)'}
                                 </div>
                                 <div className="text-[10px] text-neutral-500 mt-1">
-                                  Looping MP4 / WEBM · Seamless Wallpaper Engine Format
+                                  {lang === 'ar'
+                                    ? 'MP4 / WEBM / MOV · يتم الضغط تلقائياً عبر FFmpeg.wasm'
+                                    : 'MP4 / WEBM / MOV · Auto-compressed in browser via FFmpeg.wasm'}
                                 </div>
                               </div>
                             </div>
@@ -3716,7 +3945,7 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
                       )}
                     </div>
 
-                    {/* Dual-Tier CDN URL Inputs (Recommended for 4K Animated Media / Files >= 50MB) */}
+                    {/* Dual-Tier CDN URL Inputs (Optional External Links) */}
                     <div className="p-5 rounded-2xl bg-[#14151E] border border-emerald-500/30 space-y-4">
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#222536]">
                         <div className="flex items-center gap-2">
@@ -3724,13 +3953,13 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
                           <div>
                             <div className="text-xs font-black text-white">
                               {lang === 'ar'
-                                ? 'روابط الوسائط المباشرة (CDN / R2 / Bunny — مفضل للملفات الكبيرة)'
-                                : 'Dual-Tier External CDN URLs (Recommended for Large Animated Media)'}
+                                ? 'روابط الوسائط المباشرة (CDN / R2 / Bunny — اختياري)'
+                                : 'Dual-Tier External CDN URLs (Optional)'}
                             </div>
                             <div className="text-[11px] text-neutral-400">
                               {lang === 'ar'
-                                ? 'أدخل preview_url الخفيف للتصفح السريع و full_url الأصلي للتحميل المباشر (أو ارفع ملفات أقل من 50MB بالأعلى).'
-                                : 'Enter a lightweight preview_url for fast grid browsing and a full_url for direct download (or upload files <50MB above).'}
+                                ? 'أدخل preview_url و full_url مباشرة أو ارفع ملفات الفيديو ليتم ضغطها تلقائياً عبر FFmpeg.wasm قبل الحفظ في Supabase.'
+                                : 'Enter preview_url & full_url CDN links, or drop video files above for automatic FFmpeg.wasm browser compression before Supabase upload.'}
                             </div>
                           </div>
                         </div>
@@ -3783,8 +4012,8 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
                         <div className="flex items-end pb-1">
                           <span className="text-[11px] text-neutral-400">
                             {lang === 'ar'
-                              ? 'حد الرفع المباشر لملفات المتصفح: 50MB لكل ملف.'
-                              : 'Direct browser file upload limit: 50 MB max per file.'}
+                              ? 'يتم ضغط ملفات الفيديو تلقائياً في المتصفح وتحويلها إلى Blob قبل الرفع.'
+                              : 'Video files are automatically compressed via FFmpeg.wasm into a Blob prior to upload.'}
                           </span>
                         </div>
                       </div>
@@ -4149,10 +4378,19 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
                     {/* Publish Action Button */}
                     <button
                       type="submit"
-                      disabled={manualPublishing}
-                      className="w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-cyan-500 via-cyan-400 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-black font-black text-sm flex items-center justify-center gap-2.5 cursor-pointer shadow-xl shadow-cyan-500/25 transition-all transform active:scale-[0.99] disabled:opacity-50"
+                      disabled={manualPublishing || manualVideoCompressing}
+                      className="w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-cyan-500 via-cyan-400 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-black font-black text-sm flex items-center justify-center gap-2.5 cursor-pointer shadow-xl shadow-cyan-500/25 transition-all transform active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      {manualPublishing ? (
+                      {manualVideoCompressing ? (
+                        <>
+                          <Loader2 className="w-5 h-5 animate-spin" />
+                          <span>
+                            {lang === 'ar'
+                              ? `جاري ضغط الفيديو عبر FFmpeg.wasm (${manualVideoCompressionProgress}%)...`
+                              : `Compressing Video via FFmpeg.wasm (${manualVideoCompressionProgress}%)...`}
+                          </span>
+                        </>
+                      ) : manualPublishing ? (
                         <>
                           <span className="w-5 h-5 border-2 border-black/30 border-t-black rounded-full animate-spin" />
                           <span>{lang === 'ar' ? 'جاري الرفع والحفظ في Supabase...' : 'Uploading to Supabase Storage & DB...'}</span>
@@ -4173,7 +4411,7 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
               )}
 
               {/* ========================================================= */}
-              {/* TAB 2: MANAGE WALLPAPERS (CRUD List, Edit, Delete)       */}
+              {/* TAB 2: MANAGE WALLPAPERS (All Cloud Items — No Filters or Pagination) */}
               {/* ========================================================= */}
               {adminTab === 'manage' && (
                 <div className="space-y-5">
@@ -4202,37 +4440,56 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
                     </div>
                   )}
 
-                  {/* Search and Category Filter Toolbar */}
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-                    <div className="relative flex-1">
-                      <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        placeholder={lang === 'ar' ? 'ابحث في الخلفيات بالاسم أو الوسوم...' : 'Search wallpapers by title, category, tags...'}
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                        className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#14151D] border border-[#272A3C] text-xs text-white placeholder:text-neutral-500 focus:outline-none focus:border-cyan-500"
-                      />
+                  {adminCloudError && (
+                    <div className="p-3.5 rounded-xl border bg-rose-500/10 border-rose-500/30 text-rose-300 text-xs flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                        <span>{adminCloudError}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void loadAllAdminCloudWallpapers()}
+                        className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-white font-bold cursor-pointer"
+                      >
+                        {lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Full Inventory Header Bar (Zero Pagination / Zero Filters) */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-[#14151D] border border-[#272A3C]">
+                    <div className="flex items-center gap-2.5">
+                      <Layers className="w-4 h-4 text-cyan-400 shrink-0" />
+                      <div className="text-xs font-black text-white">
+                        {lang === 'ar'
+                          ? `جميع الخلفيات المرفوعة (${effectiveAdminWallpapers.length})`
+                          : `All Uploaded Wallpapers (${effectiveAdminWallpapers.length})`}
+                      </div>
+                      {isLoadingAdminCloud && (
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[10px] font-bold">
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                          <span>{lang === 'ar' ? 'جاري التحميل من Supabase...' : 'Loading all items...'}</span>
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <select
-                        value={filterCategory}
-                        onChange={(e) => setFilterCategory(e.target.value)}
-                        className="px-3 py-2.5 rounded-xl bg-[#14151D] border border-[#272A3C] text-xs text-white focus:outline-none focus:border-cyan-500"
-                      >
-                        <option value="All">{lang === 'ar' ? 'جميع الأقسام' : 'All Categories'}</option>
-                        {CATEGORIES.map((c) => (
-                          <option key={c} value={c}>
-                            {t.categories[c] || c}
-                          </option>
-                        ))}
-                      </select>
+                      {supabaseStatus.configured && (
+                        <button
+                          type="button"
+                          onClick={() => void loadAllAdminCloudWallpapers()}
+                          disabled={isLoadingAdminCloud}
+                          className="px-3 py-2 rounded-xl bg-[#1B1D28] hover:bg-[#252838] border border-[#2C3044] text-neutral-200 text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 text-emerald-400 ${isLoadingAdminCloud ? 'animate-spin' : ''}`} />
+                          <span>{lang === 'ar' ? 'تحديث الكل' : 'Refresh All'}</span>
+                        </button>
+                      )}
 
                       <button
                         type="button"
                         onClick={() => setAdminTab('manual')}
-                        className="px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black text-xs font-black transition-colors cursor-pointer flex items-center gap-1.5 shrink-0"
+                        className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black text-xs font-black transition-colors cursor-pointer flex items-center gap-1.5 shrink-0"
                       >
                         <Plus className="w-4 h-4" />
                         <span>{lang === 'ar' ? 'رفع جديد' : 'New 4K Upload'}</span>
@@ -4240,9 +4497,9 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Wallpaper Grid Cards */}
+                  {/* Wallpaper Grid Cards (Every Item Rendered Directly) */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                    {filteredWallpapers.map((wp) => (
+                    {effectiveAdminWallpapers.map((wp) => (
                       <div
                         key={wp.id}
                         className="p-3.5 rounded-2xl bg-[#14151D] border border-[#222433] hover:border-cyan-500/30 transition-all flex flex-col justify-between space-y-3 group"
@@ -4750,8 +5007,8 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
                       </div>
                       <div className="text-xs text-neutral-400 mt-1">
                         {lang === 'ar'
-                          ? 'يدعم الصور (JPG, PNG, WEBP) والفيديوهات المتحركة (MP4, WEBM) — يتم ضغط الفيديوهات الأكبر من 50MB تلقائياً بجودة عالية'
-                          : 'Supports JPG, PNG, WEBP images and MP4, WEBM live videos · Videos > 50 MB are auto-compressed cleanly before upload'}
+                          ? 'يدعم الصور (JPG, PNG, WEBP) والفيديوهات المتحركة (MP4, WEBM, MOV) — يتم ضغط جميع الفيديوهات تلقائياً عبر FFmpeg.wasm قبل الرفع إلى Supabase'
+                          : 'Supports JPG, PNG, WEBP images and MP4, WEBM, MOV live videos · Videos are automatically compressed in-browser with FFmpeg.wasm into a Blob before upload'}
                       </div>
                     </div>
                     <input
@@ -4871,7 +5128,7 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
                               statusBadgeStyle = 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30';
                               barFillClass = 'bg-cyan-400 animate-pulse';
                             } else if (q.compressionStatus === 'queued_compression') {
-                              statusBadgeText = lang === 'ar' ? 'في انتظار الضغط (>50MB)' : 'Queued (>50 MB)';
+                              statusBadgeText = lang === 'ar' ? 'في انتظار FFmpeg.wasm' : 'Queued (FFmpeg)';
                               statusBadgeStyle = 'bg-amber-500/15 text-amber-300 border-amber-500/30';
                               barFillClass = 'bg-amber-400/60';
                             } else if (q.compressionStatus === 'compressing') {
@@ -4894,7 +5151,7 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
                               statusBadgeStyle = 'bg-red-500/20 text-red-300 border-red-500/40';
                               barFillClass = 'bg-red-500';
                             } else {
-                              statusBadgeText = lang === 'ar' ? 'جاهز للرفع (≤50MB)' : 'Ready (≤ 50 MB)';
+                              statusBadgeText = lang === 'ar' ? 'جاهز للرفع' : 'Ready';
                               statusBadgeStyle = 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
                               barFillClass = 'bg-emerald-400';
                             }
