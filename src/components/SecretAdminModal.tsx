@@ -1385,19 +1385,20 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
         maxSizeBytes: MAX_DIRECT_UPLOAD_BYTES,
         skipIfUnderThreshold: false,
         maxDimension: 1920,
+        audioMode: 'strip',
         signal: controller.signal,
         onProgress: ({ percent, stage }) => {
           if (controller.signal.aborted || manualVideoSkippedRef.current) return;
           setManualVideoCompressionProgress(percent);
           if (stage === 'loading_ffmpeg') {
             setManualVideoCompressionNote(
-              lang === 'ar' ? 'جاري تحميل محرك FFmpeg.wasm...' : 'Loading FFmpeg.wasm encoder...'
+              lang === 'ar' ? 'جاري تحميل محرك FFmpeg (H.264)...' : 'Loading FFmpeg (H.264 + FastStart)...'
             );
           } else {
             setManualVideoCompressionNote(
               lang === 'ar'
-                ? `جاري ضغط الفيديو (${percent}%)...`
-                : `Compressing video (${percent}%)...`
+                ? `جاري تحويل الفيديو إلى H.264 + FastStart (${percent}%)...`
+                : `Encoding H.264 + FastStart stream (${percent}%)...`
             );
           }
         },
@@ -1437,8 +1438,8 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
       setManualVideoCompressionProgress(100);
       setManualVideoCompressionNote(
         compressedResult.wasCompressed
-          ? `${origMb} → ${nextMb} (-${compressedResult.compressionRatioPercent}%) · FFmpeg.wasm Blob`
-          : `${nextMb} · Ready`
+          ? `${origMb} → ${nextMb} (-${compressedResult.compressionRatioPercent}%) · H.264 FastStart`
+          : `${nextMb} · H.264 FastStart Ready`
       );
     } catch (err: any) {
       if (err?.name === 'AbortError' || controller.signal.aborted || manualVideoSkippedRef.current) {
@@ -1723,6 +1724,7 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
         videoFile: manualVideoFile,
         posterDataUrl: manualVideoPoster,
         thumbnailDataUrl: manualImageThumbnail,
+        skipVideoProcessing: manualVideoSkippedRef.current,
       });
 
       if (!syncRes.syncedToSupabase || syncRes.error) {
@@ -1848,6 +1850,7 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
             maxSizeBytes: VIDEO_COMPRESSION_THRESHOLD_BYTES,
             skipIfUnderThreshold: false,
             maxDimension: 1920,
+            audioMode: 'strip',
             signal: controller.signal,
             onProgress: ({ percent }) => {
               if (
@@ -1900,12 +1903,12 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
                 thumbnailUrl: nextPoster || q.thumbnailUrl,
                 size: compressedSizeLabel,
                 compressedSizeBytes: result.compressedSizeBytes,
-                compressionStatus: result.wasCompressed ? 'compressed' : 'ready',
+                compressionStatus: result.wasCompressed || result.wasTranscoded ? 'compressed' : 'ready',
                 compressionProgress: 100,
                 compressionError: undefined,
                 compressionNote: result.wasCompressed
-                  ? `${origSizeLabel} → ${compressedSizeLabel} (-${result.compressionRatioPercent}%)`
-                  : `${compressedSizeLabel} · Ready`,
+                  ? `${origSizeLabel} → ${compressedSizeLabel} (-${result.compressionRatioPercent}%) · H.264 FastStart`
+                  : `${compressedSizeLabel} · H.264 FastStart`,
               };
             })
           );
@@ -2463,6 +2466,7 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
           videoFile: item.isVideo ? item.file : undefined,
           posterDataUrl: resolvedPosterDataUrl,
           thumbnailDataUrl: item.thumbnailUrl || resolvedPosterDataUrl,
+          skipVideoProcessing: skippedCompressionIdsRef.current.has(item.id),
         });
 
         if (res.syncedToSupabase && !res.error) {

@@ -8,6 +8,13 @@ import {
 } from './supabase';
 import { slugify } from '../utils/storageManager';
 import { isVideoUrl, inferMediaMimeType } from '../utils/mediaUtils';
+import {
+  compressVideoForWallpaper,
+  formatBytesMB,
+  isVideoFFmpegProcessed,
+  VIDEO_COMPRESSION_THRESHOLD_BYTES,
+  VideoCompressionProgress,
+} from '../utils/videoCompressor';
 
 const VALID_CATEGORIES: Category[] = [
   'Anime',
@@ -1027,6 +1034,8 @@ export interface CreateWallpaperMediaInput {
   videoFile?: File | null;
   posterDataUrl?: string | null;
   thumbnailDataUrl?: string | null;
+  skipVideoProcessing?: boolean;
+  onVideoProcessingProgress?: (progress: VideoCompressionProgress) => void;
 }
 
 export interface SaveWallpaperSyncResult {
@@ -1083,7 +1092,41 @@ export async function createWallpaperWithSync(
   }
 
   if (media?.videoFile) {
-    const vidRes = await uploadFileToWallpapersBucket(media.videoFile, 'videos', media.videoFile.name);
+    let videoFileToUpload = media.videoFile;
+
+    // Automatically process any raw video file through FFmpeg (H.264 + -an + -movflags +faststart)
+    // unless it was already transcoded in the UI or explicitly skipped.
+    if (!media.skipVideoProcessing && !isVideoFFmpegProcessed(videoFileToUpload)) {
+      try {
+        const processed = await compressVideoForWallpaper(videoFileToUpload, {
+          maxSizeBytes: VIDEO_COMPRESSION_THRESHOLD_BYTES,
+          skipIfUnderThreshold: false,
+          maxDimension: 1920,
+          audioMode: 'strip',
+          onProgress: media.onVideoProcessingProgress,
+        });
+        videoFileToUpload = processed.file;
+        finalWp = {
+          ...finalWp,
+          fileSize: formatBytesMB(processed.compressedSizeBytes),
+        };
+      } catch (ffmpegErr: any) {
+        if (videoFileToUpload.size > VIDEO_COMPRESSION_THRESHOLD_BYTES) {
+          if (uploadedImageUrl) {
+            await deleteFilesFromWallpapersBucket([uploadedImageUrl]).catch(() => {});
+          }
+          return {
+            wallpaper: finalWp,
+            syncedToSupabase: false,
+            storageSynced: false,
+            error: `FFmpeg video processing failed for oversized file (${formatBytesMB(videoFileToUpload.size)}): ${ffmpegErr?.message || 'Unexpected error'}`,
+          };
+        }
+        console.warn('FFmpeg pre-upload processing fallback to original file:', ffmpegErr);
+      }
+    }
+
+    const vidRes = await uploadFileToWallpapersBucket(videoFileToUpload, 'videos', videoFileToUpload.name);
     if (!vidRes.publicUrl || vidRes.error) {
       if (uploadedImageUrl) {
         await deleteFilesFromWallpapersBucket([uploadedImageUrl]).catch(() => {});

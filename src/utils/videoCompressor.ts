@@ -16,15 +16,19 @@ export interface VideoCompressionProgress {
   stage?: 'loading_ffmpeg' | 'compressing' | 'finalizing';
 }
 
+export type VideoAudioMode = 'strip' | 'aac';
+
 export interface VideoCompressionOptions {
   /**
    * Maximum target file size in bytes (defaults to 50 MB).
-   * Videos are always compressed with ffmpeg.wasm unless `skipIfUnderThreshold` is explicitly true.
+   * Videos are always processed through FFmpeg (H.264 +faststart) unless `skipIfUnderThreshold` is explicitly true.
    */
   maxSizeBytes?: number;
   skipIfUnderThreshold?: boolean;
   maxDimension?: number;
   crf?: number;
+  maxBitrateKbps?: number;
+  audioMode?: VideoAudioMode;
   onProgress?: (progress: VideoCompressionProgress) => void;
   signal?: AbortSignal;
 }
@@ -33,12 +37,25 @@ export interface VideoCompressionResult {
   blob: Blob;
   file: File;
   wasCompressed: boolean;
+  wasTranscoded: boolean;
   originalSizeBytes: number;
   compressedSizeBytes: number;
   width: number;
   height: number;
   durationSeconds: number;
   compressionRatioPercent: number;
+}
+
+const processedVideoBlobs = new WeakSet<Blob>();
+
+export function markVideoAsFFmpegProcessed(fileOrBlob: Blob | null | undefined): void {
+  if (fileOrBlob) {
+    processedVideoBlobs.add(fileOrBlob);
+  }
+}
+
+export function isVideoFFmpegProcessed(fileOrBlob: Blob | null | undefined): boolean {
+  return Boolean(fileOrBlob && processedVideoBlobs.has(fileOrBlob));
 }
 
 export function formatBytesMB(bytes: number): string {
@@ -58,7 +75,7 @@ function getFileExtension(fileName: string): string {
 
 function replaceFileExtension(fileName: string, ext: 'mp4' | 'webm' = 'mp4'): string {
   const stripped = (fileName || 'animated_wallpaper').replace(/\.[^/.]+$/, '');
-  return `${stripped}_compressed.${ext}`;
+  return `${stripped}_h264_faststart.${ext}`;
 }
 
 let cachedCoreBlobUrls: { coreURL: string; wasmURL: string } | null = null;
@@ -201,9 +218,17 @@ async function runFFmpegTranscode(
   outputName: string,
   maxDimension: number,
   crf: number,
+  maxBitrateKbps: number,
+  audioMode: VideoAudioMode,
   signal?: AbortSignal
 ): Promise<Uint8Array<ArrayBuffer>> {
   const scaleFilter = `scale='trunc(iw*min(1,${maxDimension}/max(iw,ih))/2)*2':'trunc(ih*min(1,${maxDimension}/max(iw,ih))/2)*2'`;
+  const bufSizeKbps = maxBitrateKbps * 2;
+
+  const audioArgs =
+    audioMode === 'aac'
+      ? ['-map', '0:v:0', '-map', '0:a?', '-c:a', 'aac', '-b:a', '128k', '-ac', '2']
+      : ['-an'];
 
   const exitCode = await ffmpeg.exec(
     [
@@ -227,11 +252,15 @@ async function runFFmpegTranscode(
       '0',
       '-crf',
       String(crf),
+      '-maxrate',
+      `${maxBitrateKbps}k`,
+      '-bufsize',
+      `${bufSizeKbps}k`,
       '-pix_fmt',
       'yuv420p',
+      ...audioArgs,
       '-movflags',
       '+faststart',
-      '-an',
       outputName,
     ],
     undefined,
@@ -259,8 +288,8 @@ async function runFFmpegTranscode(
 }
 
 /**
- * Automatically compresses video files in the browser via ffmpeg.wasm,
- * converts the encoded output into a standard Blob + File, and returns metrics.
+ * Automatically processes uploaded video files in the browser via FFmpeg (H.264 + AAC/-an + -movflags +faststart),
+ * optimizes streaming VBV parameters to prevent buffering, and returns a standard Blob + File.
  */
 export async function compressVideoForWallpaper(
   file: File,
@@ -269,7 +298,9 @@ export async function compressVideoForWallpaper(
   const maxSizeBytes = options.maxSizeBytes ?? VIDEO_COMPRESSION_THRESHOLD_BYTES;
   const skipIfUnderThreshold = options.skipIfUnderThreshold ?? false;
   const maxDimension = options.maxDimension ?? 1920;
-  const crf = options.crf ?? 28;
+  const crf = options.crf ?? 25;
+  const maxBitrateKbps = options.maxBitrateKbps ?? 4500;
+  const audioMode: VideoAudioMode = options.audioMode ?? 'strip';
   const { onProgress, signal } = options;
 
   if (signal?.aborted) {
@@ -282,6 +313,7 @@ export async function compressVideoForWallpaper(
       blob: file,
       file,
       wasCompressed: false,
+      wasTranscoded: false,
       originalSizeBytes: file.size,
       compressedSizeBytes: file.size,
       width: 0,
@@ -376,12 +408,14 @@ export async function compressVideoForWallpaper(
         outputName,
         maxDimension,
         crf,
+        maxBitrateKbps,
+        audioMode,
         signal
       );
 
       let compressedBlob = new Blob([outputBytes], { type: 'video/mp4' });
 
-      // If still larger than maxSizeBytes (e.g. 50 MB Supabase Storage limit), run a tighter 720p CRF-32 pass
+      // If still larger than maxSizeBytes (e.g. 50 MB Supabase Storage limit), run a tighter 720p CRF-30 pass
       if (compressedBlob.size > maxSizeBytes) {
         try {
           await ffmpeg.deleteFile(outputName);
@@ -395,14 +429,16 @@ export async function compressVideoForWallpaper(
           inputName,
           outputName,
           Math.min(maxDimension, 1280),
-          Math.max(crf, 32),
+          Math.max(crf, 30),
+          Math.min(maxBitrateKbps, 2800),
+          audioMode,
           signal
         );
         compressedBlob = new Blob([outputBytes], { type: 'video/mp4' });
       }
 
       if (!compressedBlob || compressedBlob.size === 0) {
-        throw new Error('FFmpeg compression produced an empty output Blob.');
+        throw new Error('FFmpeg encoding produced an empty output Blob.');
       }
 
       const targetWidth =
@@ -418,18 +454,22 @@ export async function compressVideoForWallpaper(
             )
           : 0;
 
-      // Keep original file only if it is already under maxSizeBytes and FFmpeg did not reduce size
-      const shouldKeepOriginal = compressedBlob.size >= file.size && file.size <= maxSizeBytes;
-      const finalBlob: Blob = shouldKeepOriginal ? file : compressedBlob;
-      const finalFile = shouldKeepOriginal
+      // Always prefer the H.264 +faststart MP4 output whenever it fits within maxSizeBytes
+      // so every uploaded video guarantees instant byte-range streaming without buffering.
+      const keepOriginalFallback = compressedBlob.size > maxSizeBytes && file.size <= maxSizeBytes;
+      const finalBlob: Blob = keepOriginalFallback ? file : compressedBlob;
+      const finalFile = keepOriginalFallback
         ? file
         : new File([compressedBlob], replaceFileExtension(file.name, 'mp4'), {
             type: 'video/mp4',
             lastModified: Date.now(),
           });
 
+      markVideoAsFFmpegProcessed(finalBlob);
+      markVideoAsFFmpegProcessed(finalFile);
+
       const savedPercent =
-        file.size > 0
+        file.size > 0 && finalBlob.size < file.size
           ? Math.max(0, Math.round(((file.size - finalBlob.size) / file.size) * 100))
           : 0;
 
@@ -443,7 +483,8 @@ export async function compressVideoForWallpaper(
       return {
         blob: finalBlob,
         file: finalFile,
-        wasCompressed: !shouldKeepOriginal,
+        wasCompressed: finalBlob.size < file.size,
+        wasTranscoded: !keepOriginalFallback,
         originalSizeBytes: file.size,
         compressedSizeBytes: finalBlob.size,
         width: targetWidth,
